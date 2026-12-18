@@ -1,1 +1,128 @@
-{% extends 'iris/base.html' %}{% block title %}Log Analysis{% endblock %}{% block heading %}Log Upload & Analysis{% endblock %}{% block content %}<div class="intro"><div><h2>Application security logs</h2><p>Upload CSV or JSON files that follow the IRIS event schema. Analysis runs automatically after each successful upload.</p></div><span class="tag">M1 / LOG ANALYSIS</span></div><div class="grid two"><section class="panel"><div class="panel-head"><h2>Upload a log file</h2><span class="step">CSV / JSON</span></div><form method="post" enctype="multipart/form-data" action="{% url 'upload_log' case.id %}">{% csrf_token %}<label>Choose log file</label><input type="file" name="log_file" accept=".csv,.json" required><p class="hint">Maximum 5 MB and 50,000 records. UTF-8. CSV with header row or JSON array of objects.</p><button class="btn primary">Upload & analyse →</button></form><div class="sample-links"><strong>Download sample data</strong><a href="{% static 'iris/sample_data/iris_sample.csv' %}" download>iris_sample.csv</a><a href="{% static 'iris/sample_data/iris_sample.json' %}" download>iris_sample.json</a><a href="{% static 'iris/sample_data/invalid_headers.csv' %}" download>invalid_headers.csv</a><a href="{% static 'iris/sample_data/invalid_rows.csv' %}" download>invalid_rows.csv</a><a href="{% static 'iris/sample_data/insufficient_history.csv' %}" download>insufficient_history.csv</a></div></section><section class="panel schema"><div class="panel-head"><h2>IRIS schema guide</h2><span class="step">REQUIRED FIELDS</span></div><p>Required: <code>timestamp</code>, <code>event_type</code>, <code>action</code>, <code>status</code>, and at least one of <code>username</code> or <code>user_id</code>.</p><p>Supported event types/actions:</p><ul><li><b>authentication:</b> login, logout</li><li><b>account:</b> create_account, change_password, update_security_setting</li><li><b>authorization:</b> change_role</li></ul><p>Login requires a valid source_ip. change_role requires old_role, new_role and target_user.</p><p class="hint">Timestamps are normalized to UTC. Unknown fields are ignored with a warning. Arbitrary application formats are not parsed.</p></section></div><section class="panel mt"><div class="panel-head"><h2>Detection findings</h2><form method="post" action="{% url 'rerun_analysis' case.id %}">{% csrf_token %}<button class="btn secondary small">↻ Re-run analysis</button></form></div>{% if findings %}<div class="table-wrap"><table><thead><tr><th>Rule</th><th>Finding</th><th>Severity</th><th>Account</th><th>Source IP</th><th>Events</th><th></th></tr></thead><tbody>{% for f in findings %}<tr><td><code>{{ f.rule_id }}</code></td><td><strong>{{ f.title }}</strong><small>{{ f.first_seen|date:'Y-m-d H:i:s' }} UTC</small></td><td><span class="severity {{ f.severity|lower }}">{{ f.severity }}</span></td><td>{{ f.account_key|default:'—' }}</td><td>{{ f.source_ip|default:'—' }}</td><td>{{ f.events.count }}</td><td><a class="text-link" href="{% url 'finding_detail' case.id f.id %}">Details →</a></td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty"><div>⌕</div><h3>No findings yet</h3><p>Upload a valid log file to run the detection rules.</p></div>{% endif %}{% if notes %}<div class="analysis-notes"><strong>Analysis notes</strong>{% for note in notes %}<p>{{ note }}</p>{% endfor %}</div>{% endif %}</section><section class="panel mt"><div class="panel-head"><h2>Uploaded log files</h2><span class="muted">{{ files|length }} files</span></div>{% if files %}<div class="table-wrap"><table><thead><tr><th>File</th><th>Format</th><th>Total</th><th>Valid</th><th>Rejected</th><th>SHA-256</th><th>Warnings</th></tr></thead><tbody>{% for f in files %}<tr><td>{{ f.evidence.original_filename }}</td><td>{{ f.format|upper }}</td><td>{{ f.total_records }}</td><td>{{ f.valid_records }}</td><td>{{ f.rejected_records }}</td><td><code>{{ f.evidence.sha256_original|slice:':16' }}…</code></td><td>{% for warning in f.warnings %}<small>{{ warning }}</small>{% empty %}—{% endfor %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No log files uploaded.</p>{% endif %}</section><section class="panel mt"><div class="panel-head"><h2>Rejected records</h2><span class="muted">First 100 shown</span></div>{% if rejected %}<div class="table-wrap"><table><thead><tr><th>File</th><th>Record</th><th>Reason</th></tr></thead><tbody>{% for r in rejected %}<tr><td>{{ r.log_file.evidence.original_filename }}</td><td>{{ r.record_number }}</td><td>{{ r.reason }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="muted">No rejected records.</p>{% endif %}</section>{% endblock %}
+{% extends 'iris/base.html' %}
+{% load static %}
+{% block title %}
+Log Analysis{% endblock %}{% block heading %}Log Upload & Analysis{% endblock %}{% block content %}<div class="intro">
+    <div>
+        <h2>Application security logs</h2>
+        <p>Upload CSV or JSON files that follow the IRIS event schema. Analysis runs automatically after each successful
+            upload.</p>
+    </div><span class="tag">M1 / LOG ANALYSIS</span>
+</div>
+<div class="grid two">
+    <section class="panel">
+        <div class="panel-head">
+            <h2>Upload a log file</h2><span class="step">CSV / JSON</span>
+        </div>
+        <form method="post" enctype="multipart/form-data" action="{% url 'upload_log' case.id %}">{% csrf_token %}
+            <label>Choose log file</label><input type="file" name="log_file" accept=".csv,.json" required>
+            <p class="hint">Maximum 5 MB and 50,000 records. UTF-8. CSV with header row or JSON array of objects.</p>
+            <button class="btn primary">Upload & analyse →</button>
+        </form>
+        <div class="sample-links"><strong>Download sample data</strong><a
+                href="{% static 'iris/sample_data/iris_sample.csv' %}" download>iris_sample.csv</a><a
+                href="{% static 'iris/sample_data/iris_sample.json' %}" download>iris_sample.json</a><a
+                href="{% static 'iris/sample_data/invalid_headers.csv' %}" download>invalid_headers.csv</a><a
+                href="{% static 'iris/sample_data/invalid_rows.csv' %}" download>invalid_rows.csv</a><a
+                href="{% static 'iris/sample_data/insufficient_history.csv' %}" download>insufficient_history.csv</a>
+        </div>
+    </section>
+    <section class="panel schema">
+        <div class="panel-head">
+            <h2>IRIS schema guide</h2><span class="step">REQUIRED FIELDS</span>
+        </div>
+        <p>Required: <code>timestamp</code>, <code>event_type</code>, <code>action</code>, <code>status</code>, and at
+            least one of <code>username</code> or <code>user_id</code>.</p>
+        <p>Supported event types/actions:</p>
+        <ul>
+            <li><b>authentication:</b> login, logout</li>
+            <li><b>account:</b> create_account, change_password, update_security_setting</li>
+            <li><b>authorization:</b> change_role</li>
+        </ul>
+        <p>Login requires a valid source_ip. change_role requires old_role, new_role and target_user.</p>
+        <p class="hint">Timestamps are normalized to UTC. Unknown fields are ignored with a warning. Arbitrary
+            application formats are not parsed.</p>
+    </section>
+</div>
+<section class="panel mt">
+    <div class="panel-head">
+        <h2>Detection findings</h2>
+        <form method="post" action="{% url 'rerun_analysis' case.id %}">{% csrf_token %}<button
+                class="btn secondary small">↻ Re-run analysis</button></form>
+    </div>{% if findings %}<div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Rule</th>
+                    <th>Finding</th>
+                    <th>Severity</th>
+                    <th>Account</th>
+                    <th>Source IP</th>
+                    <th>Events</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>{% for f in findings %}<tr>
+                    <td><code>{{ f.rule_id }}</code></td>
+                    <td><strong>{{ f.title }}</strong><small>{{ f.first_seen|date:'Y-m-d H:i:s' }} UTC</small></td>
+                    <td><span class="severity {{ f.severity|lower }}">{{ f.severity }}</span></td>
+                    <td>{{ f.account_key|default:'—' }}</td>
+                    <td>{{ f.source_ip|default:'—' }}</td>
+                    <td>{{ f.events.count }}</td>
+                    <td><a class="text-link" href="{% url 'finding_detail' case.id f.id %}">Details →</a></td>
+                </tr>{% endfor %}</tbody>
+        </table>
+    </div>{% else %}<div class="empty">
+        <div>⌕</div>
+        <h3>No findings yet</h3>
+        <p>Upload a valid log file to run the detection rules.</p>
+    </div>{% endif %}{% if notes %}<div class="analysis-notes"><strong>Analysis notes</strong>{% for note in notes %}<p>
+            {{ note }}</p>{% endfor %}</div>{% endif %}
+</section>
+<section class="panel mt">
+    <div class="panel-head">
+        <h2>Uploaded log files</h2><span class="muted">{{ files|length }} files</span>
+    </div>{% if files %}<div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>File</th>
+                    <th>Format</th>
+                    <th>Total</th>
+                    <th>Valid</th>
+                    <th>Rejected</th>
+                    <th>SHA-256</th>
+                    <th>Warnings</th>
+                </tr>
+            </thead>
+            <tbody>{% for f in files %}<tr>
+                    <td>{{ f.evidence.original_filename }}</td>
+                    <td>{{ f.format|upper }}</td>
+                    <td>{{ f.total_records }}</td>
+                    <td>{{ f.valid_records }}</td>
+                    <td>{{ f.rejected_records }}</td>
+                    <td><code>{{ f.evidence.sha256_original|slice:':16' }}…</code></td>
+                    <td>{% for warning in f.warnings %}<small>{{ warning }}</small>{% empty %}—{% endfor %}</td>
+                </tr>{% endfor %}</tbody>
+        </table>
+    </div>{% else %}<p class="muted">No log files uploaded.</p>{% endif %}
+</section>
+<section class="panel mt">
+    <div class="panel-head">
+        <h2>Rejected records</h2><span class="muted">First 100 shown</span>
+    </div>{% if rejected %}<div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>File</th>
+                    <th>Record</th>
+                    <th>Reason</th>
+                </tr>
+            </thead>
+            <tbody>{% for r in rejected %}<tr>
+                    <td>{{ r.log_file.evidence.original_filename }}</td>
+                    <td>{{ r.record_number }}</td>
+                    <td>{{ r.reason }}</td>
+                </tr>{% endfor %}</tbody>
+        </table>
+    </div>{% else %}<p class="muted">No rejected records.</p>{% endif %}
+</section>{% endblock %}

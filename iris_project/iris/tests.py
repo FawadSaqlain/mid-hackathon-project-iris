@@ -40,8 +40,15 @@ class IrisAcceptanceTests(TestCase):
         self.assertEqual(self.case.log_files.count(),0)
     def test_at07_insufficient_history_note(self):
         self.upload('insufficient_history.csv')
-        self.assertEqual(self.case.findings.count(),0)
-        self.assertTrue(any('2 successful logins were not evaluated' in n for n in self.case.analysis_notes))
+        self.case.refresh_from_db()
+
+        self.assertEqual(self.case.findings.count(), 0)
+        self.assertTrue(
+            any(
+                '2 successful logins were not evaluated' in note
+                for note in self.case.analysis_notes
+            )
+        )
     def test_at10_to_11_evidence_hash_and_verify(self):
         self.client.post(f'/i/{self.case.pk}/evidence/upload/',{'evidence_file':SimpleUploadedFile('proof.txt',b'proof')})
         item=self.case.evidence.get()

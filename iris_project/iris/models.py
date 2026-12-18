@@ -82,7 +82,11 @@ class Event(models.Model):
         return ', '.join(sorted({f.rule_id for f in self.findings.all()}))
 
 class RejectedRecord(models.Model):
-    log_file = models.ForeignKey(LogFile,on_delete=models.CASCADE,related_name='rejected_records')
+    log_file = models.ForeignKey(
+        LogFile,
+        on_delete=models.CASCADE,
+        related_name='rejected_record_items'
+    )
     record_number = models.PositiveIntegerField()
     reason = models.TextField()
     raw_content = models.JSONField(default=dict)
