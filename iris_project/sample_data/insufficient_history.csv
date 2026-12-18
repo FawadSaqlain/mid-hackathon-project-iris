@@ -1,0 +1,3 @@
+timestamp,event_type,action,status,username,user_id,source_ip,device_id,old_role,new_role,target_user,message
+2026-12-01T08:00:00Z,authentication,login,success,short,U-SHORT,198.51.100.30,D1,,,,
+2026-12-01T09:00:00Z,authentication,login,success,short,U-SHORT,198.51.100.31,D2,,,,
