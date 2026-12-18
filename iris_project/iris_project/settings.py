@@ -24,9 +24,7 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "False").lower() == "true"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 
 if not SECRET_KEY:
-    raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY is required."
-    )
+    raise ImproperlyConfigured("DJANGO_SECRET_KEY is required.")
 
 
 # ============================================================
@@ -113,7 +111,6 @@ WSGI_APPLICATION = "iris_project.wsgi.application"
 
 # ============================================================
 # DATABASE - SUPABASE POSTGRESQL
-# Used locally and on Vercel
 # ============================================================
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
@@ -134,7 +131,6 @@ DATABASES = {
 
 # ============================================================
 # STORAGE - SUPABASE PRIVATE STORAGE
-# Used locally and on Vercel
 # ============================================================
 
 SUPABASE_S3_ENDPOINT = os.environ.get("SUPABASE_S3_ENDPOINT")
@@ -198,8 +194,8 @@ STORAGES = {
     },
 }
 
-# The default storage backend is remote.
-# Keep these for compatibility with existing Django settings.
+# Default storage is Supabase, not local disk.
+# MEDIA_ROOT is retained for compatibility only.
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "private_media"
 
