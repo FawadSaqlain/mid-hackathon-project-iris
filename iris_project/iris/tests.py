@@ -658,6 +658,22 @@ class InvestigationAssistantTests(TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
+    def test_assistant_launcher_is_available_on_investigation_pages(self):
+        assistant_url = reverse("assistant", kwargs={"case_id": self.case.pk})
+        for url in (
+            reverse("overview", kwargs={"case_id": self.case.pk}),
+            assistant_url,
+        ):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(
+                    response,
+                    f'class="assistant-fab" href="{assistant_url}"',
+                )
+
+        self.assertContains(self.client.get(assistant_url), "Knowledge index")
+
     def test_empty_new_conversation_shows_suggested_questions(self):
         conversation = ChatConversation.objects.create(
             user=self.user,

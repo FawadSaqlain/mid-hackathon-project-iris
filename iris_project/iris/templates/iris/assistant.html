@@ -3,6 +3,46 @@
 {% block body_class %}assistant-page{% endblock %}
 {% block title %}Assistant · {{ case.title }}{% endblock %}
 {% block heading %}Investigation assistant{% endblock %}
+{% block topbar_actions %}
+<details class="assistant-index-box" data-index-panel>
+    <summary>
+        <strong>Knowledge index</strong>
+        {% if rag_enabled %}
+        <span class="assistant-index-summary-counts">
+            <span data-count="indexed">{{ document_status.indexed|default:0 }}</span> indexed ·
+            <span data-count="pending">{{ document_status.pending|default:0 }}</span> pending
+        </span>
+        {% endif %}
+    </summary>
+    <div class="assistant-index-details">
+        {% if not rag_enabled %}
+        <p>Indexing is disabled. Configure the providers and set <code>RAG_ENABLED=True</code>.</p>
+        {% else %}
+        <p class="assistant-index-counts">
+            Partial: <span data-count="partial">{{ document_status.partial|default:0 }}</span> ·
+            Failed: <span data-count="failed">{{ document_status.failed|default:0 }}</span> ·
+            Metadata-only: <span data-count="unsupported">{{ document_status.unsupported|default:0 }}</span>
+        </p>
+        {% endif %}
+        {% if rag_enabled %}
+        <p class="assistant-index-help">
+            Indexes this investigation's text sources in small batches. General references are indexed separately.
+        </p>
+        {% endif %}
+        {% if rag_enabled and not general_knowledge_ready %}
+        <p class="muted">General cybersecurity references have not been indexed yet. Ask an administrator to run <code>python manage.py ingest_security_knowledge</code>.</p>
+        {% endif %}
+        <form data-index-form method="post" action="{% url 'assistant_index' case.id %}">
+            {% csrf_token %}
+            <button class="btn secondary small" type="submit" {% if not rag_enabled %}disabled{% endif %}>
+                Index investigation
+            </button>
+            <button class="btn secondary small" type="button" data-index-stop hidden>Stop indexing</button>
+        </form>
+        <p class="assistant-index-status" data-index-status role="status"></p>
+    </div>
+</details>
+{% endblock %}
 {% block content %}
 <div class="assistant-layout">
     <aside class="assistant-history panel">
@@ -32,42 +72,6 @@
             <p class="muted assistant-empty-history">Your conversations will appear here.</p>
             {% endfor %}
         </div>
-        <details class="assistant-index-box" data-index-panel>
-            <summary>
-                <strong>Knowledge index</strong>
-                {% if rag_enabled %}
-                <span class="assistant-index-summary-counts">
-                    <span data-count="indexed">{{ document_status.indexed|default:0 }}</span> indexed ·
-                    <span data-count="pending">{{ document_status.pending|default:0 }}</span> pending
-                </span>
-                {% endif %}
-            </summary>
-            {% if not rag_enabled %}
-            <p>Indexing is disabled. Configure the providers and set <code>RAG_ENABLED=True</code>.</p>
-            {% else %}
-            <p class="assistant-index-counts">
-                Partial: <span data-count="partial">{{ document_status.partial|default:0 }}</span> ·
-                Failed: <span data-count="failed">{{ document_status.failed|default:0 }}</span> ·
-                Metadata-only: <span data-count="unsupported">{{ document_status.unsupported|default:0 }}</span>
-            </p>
-            {% endif %}
-            {% if rag_enabled %}
-            <p class="assistant-index-help">
-                Indexes this investigation's text sources in small batches. General references are indexed separately.
-            </p>
-            {% endif %}
-            {% if rag_enabled and not general_knowledge_ready %}
-            <p class="muted">General cybersecurity references have not been indexed yet. Ask an administrator to run <code>python manage.py ingest_security_knowledge</code>.</p>
-            {% endif %}
-            <form data-index-form method="post" action="{% url 'assistant_index' case.id %}">
-                {% csrf_token %}
-                <button class="btn secondary small" type="submit" {% if not rag_enabled %}disabled{% endif %}>
-                    Index investigation
-                </button>
-                <button class="btn secondary small" type="button" data-index-stop hidden>Stop indexing</button>
-            </form>
-            <p class="assistant-index-status" data-index-status role="status"></p>
-        </details>
     </aside>
 
     <section class="assistant-chat panel" aria-label="Investigation chat">
@@ -113,5 +117,5 @@
     </section>
 </div>
 {{ conversation_messages|json_script:"assistant-history-data" }}
-<script src="{% static 'iris/chat.js' %}?v=20261219-compact-index"></script>
+<script src="{% static 'iris/chat.js' %}?v=20261219-index-topbar"></script>
 {% endblock %}

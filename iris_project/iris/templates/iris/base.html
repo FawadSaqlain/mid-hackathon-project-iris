@@ -6,7 +6,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}IRIS{% endblock %} · IRIS</title>
-    <link rel="stylesheet" href="{% static 'iris/app.css' %}?v=20261219-assistant-viewport">
+    <link rel="stylesheet" href="{% static 'iris/app.css' %}?v=20261219-assistant-fab-fix">
 </head>
 
 <body class="{% block body_class %}{% endblock %}"><button class="mobile-menu" onclick="document.body.classList.toggle('nav-open')"
@@ -20,7 +20,7 @@
         <nav><a href="{% url 'overview' case.id %}">Overview</a><a href="{% url 'logs' case.id %}">Log Analysis</a><a
                 href="{% url 'timeline' case.id %}">Timeline</a><a href="{% url 'evidence' case.id %}">Evidence
                 Vault</a><a href="{% url 'checklist' case.id %}">Checklist</a><a
-                href="{% url 'report' case.id %}">Report</a><a href="{% url 'assistant' case.id %}">Assistant</a></nav>{% endif %}<div class="sidebar-foot">Signed in
+                href="{% url 'report' case.id %}">Report</a></nav>{% endif %}<div class="sidebar-foot">Signed in
             as:<br><strong>{{ request.user.get_full_name|default:request.user.email }}</strong><br>
             <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="sidebar-logout" type="submit">Sign out</button></form>
         </div>
@@ -29,13 +29,23 @@
         <header class="topbar">
             <div><span class="eyebrow">BLUE TEAM / DIGITAL FORENSICS</span>
                 <h1>{% block heading %}Investigation workspace{% endblock %}</h1>
-            </div><span class="local-pill">● AUTHENTICATED</span>
+            </div>
+            <div class="topbar-actions">
+                {% block topbar_actions %}{% endblock %}
+                <span class="local-pill">● AUTHENTICATED</span>
+            </div>
         </header>
         <section class="content">{% for message in messages %}<div class="alert {{ message.tags }}">{{ message }}</div>
             {% endfor %}{% block content %}{% endblock %}<footer>IRIS · Investigation support tool · Findings are leads,
                 not proof of an attack.</footer>
         </section>
     </main>
+    {% if case %}
+    <a class="assistant-fab" href="{% url 'assistant' case.id %}" aria-label="Open investigation assistant">
+        <span aria-hidden="true">✦</span>
+        <span>Assistant</span>
+    </a>
+    {% endif %}
     <script src="{% static 'iris/app.js' %}"></script>{% block scripts %}{% endblock %}
 </body>
 
