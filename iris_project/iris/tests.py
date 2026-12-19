@@ -679,6 +679,25 @@ class InvestigationAssistantTests(TestCase):
         ):
             self.assertContains(response, f'data-suggestion="{prompt}"')
 
+    def test_existing_default_conversation_titles_use_first_user_message(self):
+        conversation = ChatConversation.objects.create(
+            user=self.user,
+            investigation=self.case,
+        )
+        ChatMessage.objects.create(
+            conversation=conversation,
+            role="user",
+            content="Summarize the suspicious activity",
+        )
+        response = self.client.get(
+            reverse("assistant", kwargs={"case_id": self.case.pk}),
+            {"conversation": conversation.pk},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Summarize the suspicious activity")
+        self.assertNotContains(response, ">New conversation</strong>")
+
     def test_index_endpoint_explains_partial_batch_and_remaining_sources(self):
         with patch(
             "iris.rag.views.index_next_investigation_source",
@@ -748,6 +767,8 @@ class InvestigationAssistantTests(TestCase):
         result = response.json()
         self.assertEqual(result["source_type"], "investigation")
         self.assertEqual(len(result["sources"]), 1)
+        self.assertEqual(result["conversation_title"], "Summarize this investigation.")
+        self.assertEqual(result["message_count"], 2)
         self.assertEqual(
             list(
                 ChatMessage.objects.order_by("created_at", "pk").values_list(
@@ -759,6 +780,48 @@ class InvestigationAssistantTests(TestCase):
         )
         saved_answer = ChatMessage.objects.get(role="assistant")
         self.assertEqual(saved_answer.sources[0]["scope"], "investigation")
+        self.assertEqual(
+            ChatConversation.objects.get().title,
+            "Summarize this investigation.",
+        )
+
+    def test_first_message_renames_empty_conversation_and_returns_live_count(self):
+        conversation = ChatConversation.objects.create(
+            user=self.user,
+            investigation=self.case,
+        )
+        with patch(
+            "iris.rag.views.answer_investigation_question",
+            return_value={
+                "answer": "A concise answer.",
+                "sources": [],
+                "source_type": "investigation",
+                "model": "test-model",
+            },
+        ):
+            response = self.post_chat(
+                {
+                    "message": "  Explain   the highest-severity finding. ",
+                    "conversation_id": conversation.pk,
+                }
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        conversation.refresh_from_db()
+        self.assertEqual(
+            conversation.title,
+            "Explain the highest-severity finding.",
+        )
+        self.assertEqual(payload["conversation_title"], conversation.title)
+        self.assertEqual(payload["message_count"], 2)
+
+        page = self.client.get(
+            reverse("assistant", kwargs={"case_id": self.case.pk}),
+            {"conversation": conversation.pk},
+        )
+        self.assertContains(page, 'data-message-count="2"')
+        self.assertContains(page, "Explain the highest-severity finding.")
 
     def test_chat_api_rate_limits_failed_provider_requests_too(self):
         from .rag.exceptions import RAGProviderError

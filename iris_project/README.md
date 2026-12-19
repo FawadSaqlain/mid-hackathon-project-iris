@@ -174,7 +174,7 @@ Apply the additive migrations with `python manage.py migrate` after confirming t
 python manage.py ingest_security_knowledge
 ```
 
-New log/evidence uploads register pending RAG metadata only; they do not call an embedding provider and continue to succeed if optional registration fails. Use **Index / retry next batch** on the investigation Assistant page; large documents resume in bounded batches. Or rebuild one explicitly owned investigation with:
+New log/evidence uploads register pending RAG metadata only; they do not call an embedding provider and continue to succeed if optional registration fails. Use **Index investigation** on the Assistant page to process all waiting sources through sequential bounded requests (up to `RAG_CHUNKS_PER_REQUEST` chunks each); progress and source counts update in the page, and the run can be stopped and resumed. Or rebuild one explicitly owned investigation with:
 
 ```powershell
 python manage.py reindex_investigation --investigation-id 12 --owner-email analyst@example.com

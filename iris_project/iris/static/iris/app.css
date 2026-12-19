@@ -27,3 +27,25 @@
 .assistant-markdown hr{margin:12px 0;border:0;border-top:1px solid var(--line)}
 .assistant-markdown a{color:var(--steel);overflow-wrap:anywhere}
 .assistant-markdown code{white-space:pre-wrap}
+.assistant-page{height:100vh;overflow:hidden}
+.assistant-page .main{display:flex;height:100vh;min-height:0;flex-direction:column;overflow:hidden}
+.assistant-page .topbar{flex:0 0 105px}
+.assistant-page .content{display:flex;flex:1;min-height:0;flex-direction:column;max-width:none;overflow:hidden;padding:16px 42px 12px}
+.assistant-page .content footer{display:none}
+.assistant-page .assistant-layout{flex:1;height:auto;min-height:0}
+.assistant-page .assistant-history,.assistant-page .assistant-chat{height:100%;min-height:0}
+.assistant-page .assistant-history{overflow:hidden}
+.assistant-page .assistant-conversation-list{flex:1;min-height:0;max-height:none}
+.assistant-page .assistant-chat{min-height:0}
+.assistant-page .assistant-messages{flex:1 1 0;min-height:0;max-height:none}
+.assistant-page .assistant-compose{flex:0 0 auto;margin-top:auto}
+.assistant-index-box{flex:0 0 auto;margin-top:12px}
+.assistant-index-box>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
+.assistant-index-box>summary::-webkit-details-marker{display:none}
+.assistant-index-box>summary::after{content:"+";color:var(--steel);font-size:15px;font-weight:700}
+.assistant-index-box[open]>summary::after{content:"−"}
+.assistant-index-box>summary strong{color:var(--navy);font-size:11px}
+.assistant-index-summary-counts{color:var(--muted);font-size:9px}
+.assistant-index-counts{margin-bottom:4px!important}
+.assistant-index-help{font-size:9px!important}
+@media(max-width:680px){.assistant-page{height:auto;min-height:100vh;overflow:auto}.assistant-page .main{height:auto;min-height:100vh;overflow:visible}.assistant-page .topbar{flex-basis:88px}.assistant-page .content{display:block;min-height:0;overflow:visible;padding:18px 16px 24px}.assistant-page .content footer{display:block}.assistant-page .assistant-layout{height:auto;min-height:0}.assistant-page .assistant-history{height:auto;min-height:0;overflow:visible}.assistant-page .assistant-conversation-list{flex:0 1 auto;max-height:190px}.assistant-page .assistant-chat{height:65vh;min-height:480px}.assistant-page .assistant-messages{max-height:none;min-height:0}}

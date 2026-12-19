@@ -1,5 +1,6 @@
 {% extends 'iris/base.html' %}
 {% load static %}
+{% block body_class %}assistant-page{% endblock %}
 {% block title %}Assistant · {{ case.title }}{% endblock %}
 {% block heading %}Investigation assistant{% endblock %}
 {% block content %}
@@ -18,33 +19,41 @@
         <div class="assistant-conversation-list" aria-label="Conversation history">
             {% for item in conversations %}
             <a class="assistant-conversation{% if selected_conversation.pk == item.pk %} active{% endif %}"
-                href="{% url 'assistant' case.id %}?conversation={{ item.pk }}">
-                <strong>{{ item.title }}</strong>
-                <small>{{ item.updated_at|date:"M j, H:i" }} · {{ item.message_count }} messages</small>
+                href="{% url 'assistant' case.id %}?conversation={{ item.pk }}"
+                data-conversation-link data-conversation-id="{{ item.pk }}"
+                data-message-count="{{ item.message_count }}">
+                <strong data-conversation-title>{{ item.title }}</strong>
+                <small><span>{{ item.updated_at|date:"M j, H:i" }}</span> ·
+                    <span data-conversation-count>{{ item.message_count }}</span>
+                    <span data-message-label>{% if item.message_count == 1 %}message{% else %}messages{% endif %}</span>
+                </small>
             </a>
             {% empty %}
             <p class="muted assistant-empty-history">Your conversations will appear here.</p>
             {% endfor %}
         </div>
-        <div class="assistant-index-box">
-            <strong>Knowledge index</strong>
-            <p>
-                {% if not rag_enabled %}
-                Indexing is disabled. Configure the providers and set <code>RAG_ENABLED=True</code>.
-                {% else %}
-                <span data-index-counts>
-                    Indexed: <span data-count="indexed">{{ document_status.indexed|default:0 }}</span>
-                    · Partial: <span data-count="partial">{{ document_status.partial|default:0 }}</span>
-                    · Pending: <span data-count="pending">{{ document_status.pending|default:0 }}</span>
-                    · Failed: <span data-count="failed">{{ document_status.failed|default:0 }}</span>
-                    · Metadata-only: <span data-count="unsupported">{{ document_status.unsupported|default:0 }}</span>
+        <details class="assistant-index-box" data-index-panel>
+            <summary>
+                <strong>Knowledge index</strong>
+                {% if rag_enabled %}
+                <span class="assistant-index-summary-counts">
+                    <span data-count="indexed">{{ document_status.indexed|default:0 }}</span> indexed ·
+                    <span data-count="pending">{{ document_status.pending|default:0 }}</span> pending
                 </span>
                 {% endif %}
+            </summary>
+            {% if not rag_enabled %}
+            <p>Indexing is disabled. Configure the providers and set <code>RAG_ENABLED=True</code>.</p>
+            {% else %}
+            <p class="assistant-index-counts">
+                Partial: <span data-count="partial">{{ document_status.partial|default:0 }}</span> ·
+                Failed: <span data-count="failed">{{ document_status.failed|default:0 }}</span> ·
+                Metadata-only: <span data-count="unsupported">{{ document_status.unsupported|default:0 }}</span>
             </p>
+            {% endif %}
             {% if rag_enabled %}
             <p class="assistant-index-help">
-                Counts are for this investigation. Each click indexes the next source in batches of up to 8 text chunks.
-                Click again while sources remain. General references are indexed separately.
+                Indexes this investigation's text sources in small batches. General references are indexed separately.
             </p>
             {% endif %}
             {% if rag_enabled and not general_knowledge_ready %}
@@ -53,11 +62,12 @@
             <form data-index-form method="post" action="{% url 'assistant_index' case.id %}">
                 {% csrf_token %}
                 <button class="btn secondary small" type="submit" {% if not rag_enabled %}disabled{% endif %}>
-                    Index / retry next batch
+                    Index investigation
                 </button>
+                <button class="btn secondary small" type="button" data-index-stop hidden>Stop indexing</button>
             </form>
             <p class="assistant-index-status" data-index-status role="status"></p>
-        </div>
+        </details>
     </aside>
 
     <section class="assistant-chat panel" aria-label="Investigation chat">
@@ -103,5 +113,5 @@
     </section>
 </div>
 {{ conversation_messages|json_script:"assistant-history-data" }}
-<script src="{% static 'iris/chat.js' %}?v=20261219-chat-markdown"></script>
+<script src="{% static 'iris/chat.js' %}?v=20261219-compact-index"></script>
 {% endblock %}

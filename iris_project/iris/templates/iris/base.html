@@ -6,10 +6,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}IRIS{% endblock %} · IRIS</title>
-    <link rel="stylesheet" href="{% static 'iris/app.css' %}?v=20261219-rag">
+    <link rel="stylesheet" href="{% static 'iris/app.css' %}?v=20261219-assistant-viewport">
 </head>
 
-<body><button class="mobile-menu" onclick="document.body.classList.toggle('nav-open')"
+<body class="{% block body_class %}{% endblock %}"><button class="mobile-menu" onclick="document.body.classList.toggle('nav-open')"
         aria-label="Toggle navigation">☰</button>
     <aside class="sidebar"><a class="brand" href="{% url 'home' %}" aria-label="Go to investigations">
     <span class="brand-mark">+</span>

@@ -9,6 +9,57 @@
   const csrfToken = form.querySelector('[name="csrfmiddlewaretoken"]').value;
   const historyData = document.getElementById('assistant-history-data');
   let conversationId = new URLSearchParams(window.location.search).get('conversation');
+  const conversationList = document.querySelector('.assistant-conversation-list');
+  const activeConversationLink = () => conversationList?.querySelector('[data-conversation-link].active');
+  let conversationMessageCount = Number(activeConversationLink()?.dataset.messageCount || 0);
+
+  const ensureConversationLink = (id) => {
+    if (!conversationList || !id) return null;
+    let link = Array.from(conversationList.querySelectorAll('[data-conversation-link]'))
+      .find((item) => item.dataset.conversationId === String(id));
+    if (link) return link;
+    conversationList.querySelector('.assistant-empty-history')?.remove();
+    link = document.createElement('a');
+    link.className = 'assistant-conversation active';
+    link.href = `${window.location.pathname}?conversation=${encodeURIComponent(id)}`;
+    link.dataset.conversationLink = '';
+    link.dataset.conversationId = String(id);
+    const title = document.createElement('strong');
+    title.dataset.conversationTitle = '';
+    const metadata = document.createElement('small');
+    const updated = document.createElement('span');
+    updated.textContent = 'Just now';
+    metadata.append(updated, document.createTextNode(' · '));
+    const count = document.createElement('span');
+    count.dataset.conversationCount = '';
+    const label = document.createElement('span');
+    label.dataset.messageLabel = '';
+    metadata.append(count, document.createTextNode(' '), label);
+    link.append(title, metadata);
+    conversationList.prepend(link);
+    return link;
+  };
+
+  const updateConversationSummary = (payload) => {
+    if (payload.conversation_id) conversationId = String(payload.conversation_id);
+    if (Number.isInteger(payload.message_count)) {
+      conversationMessageCount = payload.message_count;
+    }
+    if (!conversationId) return;
+    const link = ensureConversationLink(conversationId);
+    if (!link) return;
+    conversationList.querySelectorAll('[data-conversation-link]').forEach((item) => {
+      item.classList.toggle('active', item === link);
+    });
+    link.href = `${window.location.pathname}?conversation=${encodeURIComponent(conversationId)}`;
+    link.dataset.messageCount = String(conversationMessageCount);
+    const title = link.querySelector('[data-conversation-title]');
+    if (title && payload.conversation_title) title.textContent = payload.conversation_title;
+    const count = link.querySelector('[data-conversation-count]');
+    if (count) count.textContent = String(conversationMessageCount);
+    const label = link.querySelector('[data-message-label]');
+    if (label) label.textContent = conversationMessageCount === 1 ? 'message' : 'messages';
+  };
 
   const isTableSeparator = (line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
   const isTableRow = (line) => line.includes('|');
@@ -252,6 +303,7 @@
       });
       const payload = await response.json();
       pending.remove();
+      if (payload.conversation_id) updateConversationSummary(payload);
       if (!response.ok) {
         const failedConversationId = response.headers.get('X-IRIS-Conversation-ID');
         if (failedConversationId) {
@@ -262,7 +314,7 @@
         }
         throw new Error(payload.error || 'The assistant request failed.');
       }
-      conversationId = String(payload.conversation_id);
+      updateConversationSummary(payload);
       const currentUrl = new URL(window.location.href);
       currentUrl.searchParams.set('conversation', conversationId);
       window.history.replaceState({}, '', currentUrl);
@@ -282,35 +334,59 @@
 
   const indexForm = document.querySelector('[data-index-form]');
   if (indexForm) {
+    const stopButton = indexForm.querySelector('[data-index-stop]');
+    let stopRequested = false;
+    stopButton.addEventListener('click', () => {
+      stopRequested = true;
+      stopButton.disabled = true;
+      const status = document.querySelector('[data-index-status]');
+      status.textContent = 'Stopping after the current batch finishes…';
+    });
     indexForm.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const indexPanel = indexForm.closest('[data-index-panel]');
+      if (indexPanel) indexPanel.open = true;
       const button = indexForm.querySelector('button[type="submit"]');
       const status = document.querySelector('[data-index-status]');
+      stopRequested = false;
       button.disabled = true;
-      button.textContent = 'Indexing…';
+      stopButton.hidden = false;
+      stopButton.disabled = false;
       status.textContent = '';
       try {
-        const response = await fetch(indexForm.action, {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'X-CSRFToken': indexForm.querySelector('[name="csrfmiddlewaretoken"]').value,
-            'Accept': 'application/json',
-          },
-        });
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload.error || 'Indexing failed.');
-        document.querySelectorAll('[data-count]').forEach((counter) => {
-          const count = payload.counts && payload.counts[counter.dataset.count];
-          if (Number.isInteger(count)) counter.textContent = String(count);
-        });
-        status.textContent = payload.message;
-        if (payload.remaining === 0) window.location.reload();
+        let batches = 0;
+        while (!stopRequested && batches < 500) {
+          batches += 1;
+          button.textContent = `Indexing… (${batches})`;
+          const response = await fetch(indexForm.action, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'X-CSRFToken': indexForm.querySelector('[name="csrfmiddlewaretoken"]').value,
+              'Accept': 'application/json',
+            },
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || 'Indexing failed.');
+          document.querySelectorAll('[data-count]').forEach((counter) => {
+            const count = payload.counts && payload.counts[counter.dataset.count];
+            if (Number.isInteger(count)) counter.textContent = String(count);
+          });
+          status.textContent = payload.message;
+          if (payload.remaining === 0 || payload.status === 'complete') break;
+        }
+        if (stopRequested && batches < 500) {
+          status.textContent += ' Stopped; click “Index investigation” to resume.';
+        } else if (batches >= 500) {
+          status.textContent = 'Stopped after 500 batches. Click to resume if work remains.';
+        }
       } catch (error) {
         status.textContent = error instanceof Error ? error.message : 'Indexing failed.';
       } finally {
         button.disabled = false;
-        button.textContent = 'Index / retry next batch';
+        button.textContent = 'Index investigation';
+        stopButton.hidden = true;
+        stopButton.disabled = false;
       }
     });
   }

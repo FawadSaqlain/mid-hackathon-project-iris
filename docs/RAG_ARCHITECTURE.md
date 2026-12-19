@@ -39,7 +39,7 @@ The additive migrations are `0003_chatconversation_chatmessage_ragdocument_ragch
 
 Successful original log/evidence uploads only register pending source metadata when `RAG_ENABLED=True`; they do not call an embedding service and still succeed if optional metadata registration encounters a database error. Indexing happens separately:
 
-- The Assistant page's **Index / retry next batch** action indexes at most `RAG_CHUNKS_PER_REQUEST` chunks (8 by default) per request, then resumes partial documents on the next action. This bounds provider calls per serverless request.
+- The Assistant page's **Index investigation** action processes pending sources through sequential requests, each limited to `RAG_CHUNKS_PER_REQUEST` chunks (8 by default). The browser displays each batch's progress and can stop between requests; rerunning resumes unfinished documents. This bounds embedding work per serverless request.
 - `python manage.py reindex_investigation --investigation-id <ID> --owner-email <OWNER_EMAIL>` rebuilds/refreshes all supported sources for one explicitly owned investigation.
 - `python manage.py ingest_security_knowledge` indexes the small, curated NIST, MITRE, OWASP, and CISA summaries. It does not scrape arbitrary sites.
 

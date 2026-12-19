@@ -70,6 +70,28 @@ def assistant_page(request, case_id):
             investigation=investigation,
         ).annotate(message_count=Count("messages"))[:20]
     )
+    default_title_ids = [
+        item.pk for item in conversations if item.title == "New conversation"
+    ]
+    if default_title_ids:
+        first_messages = (
+            ChatMessage.objects.filter(
+                conversation_id__in=default_title_ids,
+                role="user",
+            )
+            .order_by("conversation_id", "created_at", "pk")
+            .values("conversation_id", "content")
+        )
+        titles = {}
+        for message in first_messages:
+            titles.setdefault(
+                message["conversation_id"],
+                _conversation_title(message["content"]),
+            )
+        for item in conversations:
+            if item.pk in titles:
+                item.title = titles[item.pk]
+
     selected_id = request.GET.get("conversation")
     selected = None
     if selected_id:
@@ -149,6 +171,21 @@ def _json_error(message, status):
     return JsonResponse({"error": message}, status=status)
 
 
+def _conversation_title(message):
+    title = " ".join(message.split())
+    if len(title) > 120:
+        title = f"{title[:117].rstrip()}..."
+    return title
+
+
+def _conversation_payload(conversation):
+    return {
+        "conversation_id": conversation.pk,
+        "conversation_title": conversation.title,
+        "message_count": conversation.messages.count(),
+    }
+
+
 @require_POST
 def chat_api(request, case_id):
     if not request.user.is_authenticated:
@@ -207,15 +244,30 @@ def chat_api(request, case_id):
             conversation = ChatConversation.objects.create(
                 user=request.user,
                 investigation=investigation,
-                title=question[:120],
+                title=_conversation_title(question),
             )
+        else:
+            has_messages = conversation.messages.exists()
+            if not has_messages:
+                conversation.title = _conversation_title(question)
+                conversation.save(update_fields=["title", "updated_at"])
+            elif conversation.title == "New conversation":
+                first_message = (
+                    conversation.messages.filter(role="user")
+                    .order_by("created_at", "pk")
+                    .first()
+                )
+                conversation.title = _conversation_title(
+                    first_message.content if first_message else question
+                )
+                conversation.save(update_fields=["title", "updated_at"])
+            else:
+                conversation.save(update_fields=["updated_at"])
         question_message = ChatMessage.objects.create(
             conversation=conversation,
             role="user",
             content=question,
         )
-        if not is_new_conversation:
-            conversation.save(update_fields=["updated_at"])
 
     try:
         result = answer_investigation_question(
@@ -227,7 +279,10 @@ def chat_api(request, case_id):
         )
     except RAGConfigurationError as exc:
         logger.info("Assistant unavailable because configuration is incomplete.")
-        response = _json_error(str(exc), 503)
+        response = JsonResponse(
+            {"error": str(exc), **_conversation_payload(conversation)},
+            status=503,
+        )
         response["X-IRIS-Conversation-ID"] = str(conversation.pk)
         return response
     except RAGProviderError as exc:
@@ -236,7 +291,10 @@ def chat_api(request, case_id):
             request.user.pk,
             investigation.pk,
         )
-        response = _json_error(str(exc), 503)
+        response = JsonResponse(
+            {"error": str(exc), **_conversation_payload(conversation)},
+            status=503,
+        )
         response["X-IRIS-Conversation-ID"] = str(conversation.pk)
         return response
     except RAGIndexingError:
@@ -245,10 +303,15 @@ def chat_api(request, case_id):
             request.user.pk,
             investigation.pk,
         )
-        response = _json_error(
-            "The assistant could not complete this request. Check server "
-            "configuration and try again.",
-            503,
+        response = JsonResponse(
+            {
+                "error": (
+                    "The assistant could not complete this request. Check "
+                    "server configuration and try again."
+                ),
+                **_conversation_payload(conversation),
+            },
+            status=503,
         )
         response["X-IRIS-Conversation-ID"] = str(conversation.pk)
         return response
@@ -266,10 +329,11 @@ def chat_api(request, case_id):
         content=result["answer"],
         sources=result["sources"],
     )
+    conversation_payload = _conversation_payload(conversation)
     return JsonResponse(
         {
             "answer": result["answer"],
-            "conversation_id": conversation.pk,
+            **conversation_payload,
             "source_type": result["source_type"],
             "sources": sources,
         }
