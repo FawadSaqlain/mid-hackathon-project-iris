@@ -47,6 +47,10 @@ def validate_rag_configuration(*, require_llm=False):
         raise RAGConfigurationError(
             "IRIS_CHAT_MAX_CONTEXT_CHARS must be at least 1000."
         )
+    if settings.IRIS_CHAT_MAX_PROMPT_CHARS < 8000:
+        raise RAGConfigurationError(
+            "IRIS_CHAT_MAX_PROMPT_CHARS must be at least 8000."
+        )
     if settings.IRIS_CHAT_REQUEST_TIMEOUT_SECONDS < 1:
         raise RAGConfigurationError(
             "IRIS_CHAT_REQUEST_TIMEOUT_SECONDS must be positive."

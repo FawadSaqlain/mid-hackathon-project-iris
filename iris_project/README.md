@@ -164,7 +164,7 @@ The assistant is disabled by default (`RAG_ENABLED=False`). Copy the placeholder
 - `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b`), and `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b`)
 - `RAG_EMBEDDING_PROVIDER=local`, `RAG_EMBEDDING_MODEL=iris-hash-384-v1`, and `RAG_EMBEDDING_DIMENSIONS=384` for zero-cost, no-download local feature hashing (the default)
 - `RAG_TOP_K`, `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP`, `RAG_MAX_CHUNKS_PER_DOCUMENT`, `RAG_CHUNKS_PER_REQUEST`
-- `IRIS_CHAT_MAX_MESSAGE_CHARS`, `IRIS_CHAT_MAX_CONTEXT_CHARS`, and `IRIS_CHAT_REQUEST_TIMEOUT_SECONDS`
+- `IRIS_CHAT_MAX_MESSAGE_CHARS`, `IRIS_CHAT_MAX_CONTEXT_CHARS`, `IRIS_CHAT_MAX_PROMPT_CHARS` (maximum assembled Groq user prompt; defaults to 12000 characters), and `IRIS_CHAT_REQUEST_TIMEOUT_SECONDS`
 
 The default local feature-hashing retriever needs no embedding token, model download, or external embedding call, and works in both local Django and Vercel runtimes. It matches words and adjacent word pairs rather than understanding semantic similarity, so its retrieval quality is lower than a trained embedding model. Groq still receives the prompt and retrieved investigation context for answer generation; review your Groq plan, quotas, and data-handling terms before enabling the assistant. Hugging Face hosted embeddings remain optional and require a token and provider credits.
 

@@ -230,7 +230,16 @@ def chat_api(request, case_id):
         response = _json_error(str(exc), 503)
         response["X-IRIS-Conversation-ID"] = str(conversation.pk)
         return response
-    except (RAGIndexingError, RAGProviderError):
+    except RAGProviderError as exc:
+        logger.warning(
+            "Assistant provider failed (user_id=%s, investigation_id=%s).",
+            request.user.pk,
+            investigation.pk,
+        )
+        response = _json_error(str(exc), 503)
+        response["X-IRIS-Conversation-ID"] = str(conversation.pk)
+        return response
+    except RAGIndexingError:
         logger.warning(
             "Assistant request failed (user_id=%s, investigation_id=%s).",
             request.user.pk,

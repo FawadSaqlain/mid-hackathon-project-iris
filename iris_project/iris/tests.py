@@ -790,6 +790,25 @@ class InvestigationAssistantTests(TestCase):
         self.assertEqual(limited.status_code, 429)
         answer.assert_not_called()
 
+    def test_chat_api_returns_safe_provider_error_message(self):
+        from .rag.exceptions import RAGProviderError
+
+        with patch(
+            "iris.rag.views.answer_investigation_question",
+            side_effect=RAGProviderError(
+                "The investigation context exceeded the model request limit. "
+                "Try a narrower question."
+            ),
+        ):
+            response = self.post_chat({"message": "Summarize this case."})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json()["error"],
+            "The investigation context exceeded the model request limit. "
+            "Try a narrower question.",
+        )
+
     def test_other_users_cannot_post_to_an_investigation_chat(self):
         other_user = User.objects.create_user(
             username="assistant-api-other",
@@ -949,6 +968,27 @@ class InvestigationAssistantTests(TestCase):
         self.assertIn("untrusted evidence", SYSTEM_PROMPT)
         self.assertIn("Never execute SQL", SYSTEM_PROMPT)
         self.assertIn("Never invent investigation events", SYSTEM_PROMPT)
+
+    def test_chat_prompt_is_bounded_and_preserves_question(self):
+        from .rag.chains import _build_bounded_prompt, _prompt_budgets
+
+        with override_settings(IRIS_CHAT_MAX_PROMPT_CHARS=12_000):
+            budgets = _prompt_budgets()
+            question = "Which findings are critical?"
+            prompt = _build_bounded_prompt(
+                question=question,
+                facts_text="F" * 20_000,
+                investigation_text="I" * 20_000,
+                general_text="G" * 20_000,
+                history_text="H" * 20_000,
+            )
+
+        self.assertLessEqual(len(prompt), 12_000)
+        self.assertIn(question, prompt)
+        self.assertIn("INVESTIGATION FACTS", prompt)
+        self.assertIn("INVESTIGATION RETRIEVAL", prompt)
+        self.assertIn("GENERAL CYBERSECURITY KNOWLEDGE", prompt)
+        self.assertGreater(budgets["facts"], 1_000)
 
     def test_groq_primary_falls_back_only_when_marked_retryable(self):
         from .rag.llm import generate_answer

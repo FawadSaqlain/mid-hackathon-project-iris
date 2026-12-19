@@ -77,6 +77,11 @@ def generate_answer(user_prompt):
                 type(exc).__name__,
                 status_code,
             )
+            if status_code == 413:
+                raise RAGProviderError(
+                    "The investigation context exceeded the model request "
+                    "limit. Try a narrower question."
+                ) from exc
             raise RAGProviderError(
                 "The assistant provider is temporarily unavailable. "
                 "Try again shortly."
