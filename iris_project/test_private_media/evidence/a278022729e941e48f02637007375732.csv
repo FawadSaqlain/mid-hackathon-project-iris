@@ -1,0 +1,11 @@
+timestamp,event_type,action,status,username,user_id,source_ip,device_id,old_role,new_role,target_user,message
+2026-12-01T00:00:00Z,authentication,login,success,ok0,U0,198.51.100.1,,,,,
+2026-12-01T01:00:00Z,authentication,login,success,ok1,U1,198.51.100.2,,,,,
+2026-12-01T02:00:00Z,authentication,login,success,ok2,U2,198.51.100.3,,,,,
+2026-12-01T03:00:00Z,authentication,login,success,ok3,U3,198.51.100.4,,,,,
+2026-12-01T04:00:00Z,authentication,login,success,ok4,U4,198.51.100.5,,,,,
+yesterday,authentication,login,success,badtime,,198.51.100.10,,,,,
+2026-12-01T00:00:00Z,authentication,scan,success,badaction,,198.51.100.10,,,,,
+2026-12-01T00:00:00Z,authentication,login,success,,,198.51.100.10,,,,,
+2026-12-01T00:00:00Z,authentication,login,failure,badip,,not-an-ip,,,,,
+2026-12-01T00:00:00Z,authorization,change_role,success,badrole,BR,198.51.100.20,,user,root,target,

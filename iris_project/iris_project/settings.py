@@ -65,6 +65,7 @@ CSRF_TRUSTED_ORIGINS.extend(
 # ============================================================
 
 INSTALLED_APPS = [
+    "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
@@ -82,7 +83,9 @@ MIDDLEWARE = [
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "iris.authentication.middleware.SupabaseSessionMiddleware",
 ]
 
 
@@ -99,6 +102,7 @@ TEMPLATES = [
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
+                "django.contrib.auth.context_processors.auth",
                 "django.template.context_processors.request",
                 "django.contrib.messages.context_processors.messages",
             ],
@@ -226,6 +230,26 @@ USE_TZ = True
 SECURE_PROXY_SSL_HEADER = (
     "HTTP_X_FORWARDED_PROTO",
     "https",
+)
+LOGIN_URL = "login"
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_SAVE_EVERY_REQUEST = True
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 7
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
+SUPABASE_JWT_AUDIENCE = os.environ.get(
+    "SUPABASE_JWT_AUDIENCE",
+    "authenticated",
+)
+SUPABASE_JWT_ISSUER = os.environ.get(
+    "SUPABASE_JWT_ISSUER",
+    f"{SUPABASE_URL}/auth/v1" if SUPABASE_URL else "",
+)
+SUPABASE_JWKS_CACHE_SECONDS = 3600
+SUPABASE_JWT_LEEWAY_SECONDS = int(
+    os.environ.get("SUPABASE_JWT_LEEWAY_SECONDS", "60")
 )
 
 if not DEBUG:

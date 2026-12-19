@@ -1,0 +1,24 @@
+{% extends 'authentication/base.html' %}
+{% block title %}Create account{% endblock %}
+{% block heading %}Create your account{% endblock %}
+{% block intro %}Set up your analyst account to start organizing investigations.{% endblock %}
+{% block content %}
+<form method="post" autocomplete="on">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <label for="{{ form.display_name.id_for_label }}">Name</label>
+    {{ form.display_name }}
+    {% if form.display_name.errors %}<div class="field-error" role="alert">{{ form.display_name.errors }}</div>{% endif %}
+    <label for="{{ form.email.id_for_label }}">Email address</label>
+    {{ form.email }}
+    {% if form.email.errors %}<div class="field-error" role="alert">{{ form.email.errors }}</div>{% endif %}
+    <label for="{{ form.password.id_for_label }}">Password <span class="muted">(at least 12 characters)</span></label>
+    <div class="password-field">{{ form.password }}<button type="button" class="password-toggle" data-password-toggle aria-label="Show password">Show</button></div>
+    {% if form.password.errors %}<div class="field-error" role="alert">{{ form.password.errors }}</div>{% endif %}
+    <label for="{{ form.password_confirm.id_for_label }}">Confirm password</label>
+    <div class="password-field">{{ form.password_confirm }}<button type="button" class="password-toggle" data-password-toggle aria-label="Show password">Show</button></div>
+    {% if form.password_confirm.errors %}<div class="field-error" role="alert">{{ form.password_confirm.errors }}</div>{% endif %}
+    <button class="btn primary auth-submit" type="submit">Create account</button>
+</form>
+<div class="auth-links auth-links-single"><a href="{% url 'login' %}">Already registered? Sign in</a></div>
+{% endblock %}

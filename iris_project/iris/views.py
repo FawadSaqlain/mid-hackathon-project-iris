@@ -52,6 +52,22 @@ def sha256_bytes(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def _actor_name(request):
+    return (
+        request.user.get_full_name()
+        or request.user.email
+        or request.user.get_username()
+    )[:80]
+
+
+def _owned_investigation(request, case_id):
+    return get_object_or_404(
+        Investigation,
+        pk=case_id,
+        owner=request.user,
+    )
+
+
 def hash_storage_file(storage_name):
     """Calculate SHA-256 by reading a file from Supabase Storage."""
     digest = hashlib.sha256()
@@ -94,7 +110,7 @@ def home(request):
     cases = Investigation.objects.annotate(
         event_count=Count("events", distinct=True),
         finding_count=Count("findings", distinct=True),
-    ).order_by("-created_at")
+    ).filter(owner=request.user).order_by("-created_at")
 
     return render(request, "iris/home.html", {"cases": cases})
 
@@ -115,6 +131,7 @@ def create_investigation(request):
         case = Investigation.objects.create(
             title=title,
             description=description,
+            owner=request.user,
         )
 
         ChecklistItem.objects.bulk_create([
@@ -130,7 +147,7 @@ def create_investigation(request):
 
 
 def overview(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     severity = {
         value: case.findings.filter(severity=value).count()
@@ -159,7 +176,7 @@ def overview(request, case_id):
 # ============================================================
 
 def logs_page(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     findings = case.findings.prefetch_related("events").order_by(
         "severity",
@@ -192,7 +209,7 @@ def logs_page(request, case_id):
 
 @require_POST
 def upload_log(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
     upload = request.FILES.get("log_file")
 
     if not upload:
@@ -223,11 +240,13 @@ def upload_log(request, case_id):
                 size_bytes=len(data),
                 description="Automatically registered source log",
                 sha256_original=original_hash,
+                uploaded_by=_actor_name(request),
             )
 
             CustodyEntry.objects.create(
                 evidence=evidence,
                 action="uploaded",
+                actor=_actor_name(request),
                 hash_at_action=evidence.sha256_original,
                 notes="Source log uploaded and registered.",
             )
@@ -339,7 +358,7 @@ def run_analysis(case):
 
 @require_POST
 def rerun_analysis(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     run_analysis(case)
 
@@ -352,7 +371,7 @@ def rerun_analysis(request, case_id):
 
 
 def finding_detail(request, case_id, finding_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
     finding = get_object_or_404(
         Finding,
         pk=finding_id,
@@ -377,7 +396,7 @@ def finding_detail(request, case_id, finding_id):
 # ============================================================
 
 def timeline(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     show_all = request.GET.get("all") == "1"
     query = request.GET.get("q", "").strip()
@@ -415,7 +434,7 @@ def timeline(request, case_id):
 
 
 def event_detail(request, case_id, event_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
     event = get_object_or_404(
         Event,
         pk=event_id,
@@ -438,7 +457,7 @@ def event_detail(request, case_id, event_id):
 # ============================================================
 
 def evidence_list(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     return render(
         request,
@@ -452,7 +471,7 @@ def evidence_list(request, case_id):
 
 @require_POST
 def upload_evidence(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     upload = request.FILES.get("evidence_file")
     description = request.POST.get("description", "").strip()
@@ -492,11 +511,13 @@ def upload_evidence(request, case_id):
                 size_bytes=len(data),
                 description=description,
                 sha256_original=original_hash,
+                uploaded_by=_actor_name(request),
             )
 
             CustodyEntry.objects.create(
                 evidence=item,
                 action="uploaded",
+                actor=_actor_name(request),
                 hash_at_action=item.sha256_original,
                 notes="Evidence uploaded.",
             )
@@ -528,7 +549,7 @@ def upload_evidence(request, case_id):
 
 
 def evidence_detail(request, case_id, evidence_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     item = get_object_or_404(
         EvidenceItem,
@@ -549,7 +570,7 @@ def evidence_detail(request, case_id, evidence_id):
 
 @require_POST
 def verify_evidence(request, case_id, evidence_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     item = get_object_or_404(
         EvidenceItem,
@@ -610,6 +631,7 @@ def verify_evidence(request, case_id, evidence_id):
             if result == "match"
             else "verified_mismatch"
         ),
+        actor=_actor_name(request),
         hash_at_action=actual,
         notes="",
     )
@@ -629,7 +651,7 @@ def verify_evidence(request, case_id, evidence_id):
 
 @require_POST
 def add_custody_note(request, case_id, evidence_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     item = get_object_or_404(
         EvidenceItem,
@@ -650,6 +672,7 @@ def add_custody_note(request, case_id, evidence_id):
     CustodyEntry.objects.create(
         evidence=item,
         action="note_added",
+        actor=_actor_name(request),
         notes=note,
     )
 
@@ -664,7 +687,7 @@ def add_custody_note(request, case_id, evidence_id):
 
 @require_POST
 def download_evidence(request, case_id, evidence_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     item = get_object_or_404(
         EvidenceItem,
@@ -682,6 +705,7 @@ def download_evidence(request, case_id, evidence_id):
     CustodyEntry.objects.create(
         evidence=item,
         action="downloaded",
+        actor=_actor_name(request),
         notes="Evidence downloaded.",
     )
 
@@ -701,7 +725,7 @@ def download_evidence(request, case_id, evidence_id):
 # ============================================================
 
 def checklist(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     return render(
         request,
@@ -715,7 +739,7 @@ def checklist(request, case_id):
 
 @require_POST
 def update_checklist(request, case_id, item_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     item = get_object_or_404(
         ChecklistItem,
@@ -736,7 +760,7 @@ def update_checklist(request, case_id, item_id):
 
     if status == "completed":
         item.completed_at = timezone.now()
-        item.completed_by = settings.ANALYST_NAME
+        item.completed_by = _actor_name(request)
     else:
         item.completed_at = None
         item.completed_by = ""
@@ -753,7 +777,7 @@ def update_checklist(request, case_id, item_id):
 # ============================================================
 
 def report_page(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     if request.method == "POST":
         case.conclusion = request.POST.get("conclusion", "").strip()
@@ -768,7 +792,7 @@ def report_page(request, case_id):
 
 
 def generate_report(request, case_id):
-    case = get_object_or_404(Investigation, pk=case_id)
+    case = _owned_investigation(request, case_id)
 
     if request.method != "POST":
         return redirect("report", case_id=case.pk)
@@ -778,7 +802,7 @@ def generate_report(request, case_id):
 
     from .reports import build_pdf
 
-    data = build_pdf(case)
+    data = build_pdf(case, analyst=_actor_name(request))
 
     response = HttpResponse(
         data,

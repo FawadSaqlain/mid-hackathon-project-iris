@@ -8,13 +8,13 @@ from xml.sax.saxutils import escape
 from django.conf import settings
 from django.utils import timezone
 
-def build_pdf(case):
+def build_pdf(case, analyst=None):
     buf=BytesIO(); doc=SimpleDocTemplate(buf,pagesize=A4,rightMargin=15*mm,leftMargin=15*mm,topMargin=15*mm,bottomMargin=15*mm)
     styles=getSampleStyleSheet(); styles.add(ParagraphStyle(name='SmallCell',parent=styles['BodyText'],fontSize=7,leading=9)); styles.add(ParagraphStyle(name='HeaderCell',parent=styles['SmallCell'],textColor=colors.white,fontName='Helvetica-Bold')); styles.add(ParagraphStyle(name='Section',parent=styles['Heading2'],textColor=colors.HexColor('#1A3D63'),spaceBefore=10,spaceAfter=6))
     def p(value,style='BodyText'):
         return Paragraph(escape(str(value if value not in (None,'') else '—')).replace('\n','<br/>'),styles[style])
     story=[Paragraph('IRIS — Forensic Investigation Report',styles['Title']),Spacer(1,5)]
-    story += [p(f'Investigation: {case.title}'),p(f'ID: {case.pk} | Created (UTC): {case.created_at.strftime("%Y-%m-%d %H:%M:%S")} | Generated (UTC): {timezone.now().strftime("%Y-%m-%d %H:%M:%S")}'),p(f'Analyst: {settings.ANALYST_NAME}'),Spacer(1,8)]
+    story += [p(f'Investigation: {case.title}'),p(f'ID: {case.pk} | Created (UTC): {case.created_at.strftime("%Y-%m-%d %H:%M:%S")} | Generated (UTC): {timezone.now().strftime("%Y-%m-%d %H:%M:%S")}'),p(f'Analyst: {analyst or settings.ANALYST_NAME}'),Spacer(1,8)]
     def section(title): story.append(Paragraph(escape(title),styles['Section']))
     def table(rows,widths=None):
         t=Table([[p(c,'HeaderCell' if ri==0 else 'SmallCell') for c in row] for ri,row in enumerate(rows)],colWidths=widths,repeatRows=1)

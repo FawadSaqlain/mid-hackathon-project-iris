@@ -1,0 +1,47 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Account access{% endblock %} · IRIS</title>
+    <link rel="stylesheet" href="{% static 'iris/app.css' %}?v=20261219-auth-layout">
+</head>
+
+<body class="auth-page">
+    <main class="auth-shell">
+        <section class="auth-story" aria-labelledby="story-heading">
+            <a class="auth-brand" href="{% url 'login' %}">
+                <span class="brand-mark">+</span>
+                <span>IRIS<small>INCIDENT RESPONSE</small></span>
+            </a>
+            <div class="auth-story-copy">
+                <div class="auth-story-kicker"><span></span> INVESTIGATIVE WORKSPACE</div>
+                <h2 id="story-heading">Turn security events into a clearer picture.</h2>
+                <p>IRIS helps analysts organize investigations, examine suspicious activity, and preserve the context behind every finding.</p>
+                <ul class="auth-story-points">
+                    <li><span>01</span><div><strong>Analyze activity</strong><small>Review security logs and explainable detection findings.</small></div></li>
+                    <li><span>02</span><div><strong>Build the timeline</strong><small>Connect events and trace suspicious sequences.</small></div></li>
+                    <li><span>03</span><div><strong>Preserve evidence</strong><small>Track integrity checks and custody activity.</small></div></li>
+                </ul>
+            </div>
+            <div class="auth-story-note"><span class="auth-note-dot"></span> Investigation support for security analysts</div>
+        </section>
+        <section class="auth-panel" aria-label="Account access">
+            <div class="auth-card">
+                <div class="eyebrow">SECURE ANALYST ACCESS</div>
+                <h1>{% block heading %}Access your workspace{% endblock %}</h1>
+                <p class="auth-form-intro">{% block intro %}Sign in to continue to your investigation workspace.{% endblock %}</p>
+                {% for message in messages %}
+                <div class="alert {{ message.tags }}" role="status">{{ message }}</div>
+                {% endfor %}
+                {% block content %}{% endblock %}
+            </div>
+            <p class="auth-foot">Findings are leads, not proof.</p>
+        </section>
+    </main>
+    <script src="{% static 'iris/app.js' %}?v=20261219"></script>
+</body>
+
+</html>

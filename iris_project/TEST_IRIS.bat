@@ -7,6 +7,7 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 call ".venv\Scripts\activate.bat"
+set "DATABASE_URL=sqlite:///:memory:"
 python manage.py check
 if errorlevel 1 goto failed
 python manage.py test

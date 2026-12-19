@@ -1,0 +1,19 @@
+{% extends 'authentication/base.html' %}
+{% block title %}Sign in{% endblock %}
+{% block heading %}Sign in to IRIS{% endblock %}
+{% block intro %}Welcome back. Sign in to continue your investigation work.{% endblock %}
+{% block content %}
+<form method="post" autocomplete="on">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.GET.next }}">
+    {% if form.non_field_errors %}<div class="form-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <label for="{{ form.email.id_for_label }}">Email address</label>
+    {{ form.email }}
+    {% if form.email.errors %}<div class="field-error" role="alert">{{ form.email.errors }}</div>{% endif %}
+    <label for="{{ form.password.id_for_label }}">Password</label>
+    <div class="password-field">{{ form.password }}<button type="button" class="password-toggle" data-password-toggle aria-label="Show password">Show</button></div>
+    {% if form.password.errors %}<div class="field-error" role="alert">{{ form.password.errors }}</div>{% endif %}
+    <button class="btn primary auth-submit" type="submit">Sign in</button>
+</form>
+<div class="auth-links auth-links-single"><a href="{% url 'signup' %}">Create an account</a></div>
+{% endblock %}

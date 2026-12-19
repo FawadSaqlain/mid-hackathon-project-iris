@@ -4,3 +4,4 @@ dj-database-url
 psycopg[binary]
 django-storages[s3]
 python-dotenv
+PyJWT[crypto]>=2.10,<3

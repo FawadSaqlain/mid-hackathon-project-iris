@@ -4,6 +4,13 @@ from django.utils import timezone
 from django.conf import settings
 
 class Investigation(models.Model):
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        related_name='investigations',
+        null=True,
+        blank=True,
+    )
     title = models.CharField(max_length=120)
     description = models.TextField(blank=True)
     conclusion = models.TextField(blank=True)
@@ -11,6 +18,17 @@ class Investigation(models.Model):
     last_analyzed_at = models.DateTimeField(null=True, blank=True)
     analysis_notes = models.JSONField(default=list, blank=True)
     def __str__(self): return self.title
+
+class SupabaseIdentity(models.Model):
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='supabase_identity',
+    )
+    supabase_uid = models.UUIDField(unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self): return str(self.supabase_uid)
 
 class EvidenceItem(models.Model):
     CATEGORY_CHOICES = [('source_log','Source log'),('other','Other evidence')]
