@@ -421,3 +421,17 @@ The following remain out of scope unless separately specified:
 8. Add LangChain/Groq answer generation with strict grounding controls.
 9. Extend tests and run all existing acceptance tests.
 10. Perform Vercel/Supabase deployment verification.
+
+## 13. Phase 2 implementation status and limitations
+
+The current implementation provides an optional, authenticated assistant under `/i/<case_id>/assistant/`, chat history scoped to the user and investigation, structured fact collection, separate general/investigation retrieval, source references, and a one-source-at-a-time indexing action. RAG ingestion failures do not make log/evidence uploads fail. The feature is disabled by default.
+
+Groq uses LangChain `ChatGroq`, configured primary/fallback model names, bounded timeouts, safe error responses, and fallback only for retryable primary-provider errors. Embeddings use a hosted Hugging Face Inference Providers endpoint with the 384-dimensional `sentence-transformers/all-MiniLM-L6-v2` model. This is a deployment-compatible alternative to local transformer inference, but it transfers investigation text to the configured provider. The current code supports the Hugging Face embedding adapter only; other provider values are rejected until another adapter is implemented.
+
+`RAGDocument`/`RAGChunk` and chat models are additive. Migration `0003` enables pgvector and adds the schema; `0004` adds the checklist source type. The project's pgvector extension was confirmed available but not installed at the time of a read-only check. No production migration has been applied.
+
+General knowledge consists of curated source summaries (NIST, MITRE ATT&CK, OWASP, CISA), not arbitrary website scraping. Run `python manage.py ingest_security_knowledge` to seed it. Index existing investigation sources with the Assistant page or `python manage.py reindex_investigation --investigation-id <ID> --owner-email <EMAIL>`.
+
+Evidence text extraction is limited to TXT, LOG, CSV, JSON, and text-based PDF. Unsupported/encrypted/unavailable content is metadata-only; PCAP and EVTX are not fully analyzed. Neither extraction nor indexing modifies source evidence, hashes, or custody records.
+
+Final local validation passed: `manage.py check`, `makemigrations --check --dry-run`, and all 48 Django tests using an isolated in-memory SQLite database. The automated tests mock external provider calls. The Vercel runtime, real Supabase migration, live Groq/Hugging Face calls, production request latency, memory, cold starts, and final bundle size remain unverified. These are deployment gates, not completed acceptance claims. See `docs/RAG_ARCHITECTURE.md` and `docs/DEPLOYMENT_GUIDE.md`.

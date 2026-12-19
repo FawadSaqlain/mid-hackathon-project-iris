@@ -104,29 +104,20 @@ The same sample events are supplied as CSV and JSON to test format parity. Files
 
 ## Evidence integrity / tamper demonstration
 
-Evidence is stored under `private_media/evidence/` with UUID filenames. The UI intentionally has no edit, replace, or delete action. To demonstrate mismatch detection in a disposable local test:
+Production evidence uses the configured private Supabase Storage bucket with UUID storage keys. The UI intentionally has no edit, replace, or delete action. The automated test suite overrides storage with a temporary local test-only directory. Never modify files in the production bucket to test hash verification.
 
-1. Upload a small evidence file and open its detail page. Copy its stored filename from `private_media/evidence/` (the stored name is not the original filename).
-2. Stop the server.
-3. Append one byte to that stored file. In PowerShell:
-
-```powershell
-Add-Content -Path .\private_media\evidence\YOUR-UUID-FILENAME.txt -Value 'tamper'
-```
-
-4. Restart the server, open the evidence record, and press **Verify integrity**. The result should be **Mismatch**, and a `verified_mismatch` custody entry should be appended.
-
-Use a disposable test file only. Do not tamper with source evidence you need to preserve.
+To test mismatch handling safely, use a dedicated disposable Supabase project and bucket, or add a test-specific storage fixture. Upload a disposable file, alter only that test object's bytes, and verify that the result is **Mismatch** and a `verified_mismatch` custody entry is appended.
 
 ## Data and storage
 
-- SQLite database: `db.sqlite3`
-- Uploaded log/evidence files: `private_media/evidence/`
+- Primary database: Supabase PostgreSQL configured by `DATABASE_URL`.
+- Evidence storage: the private Supabase Storage bucket configured by `SUPABASE_STORAGE_BUCKET`.
+- Test-only local evidence storage: `test_private_media/` while the test storage override is active.
 - Sample fixtures: `sample_data/` and `iris/static/iris/sample_data/`
 - All application timestamps are stored and displayed in UTC.
 - Uploaded files are stored under random UUID names and are not served as public static/media URLs. Downloads pass through the evidence view and append a custody entry.
 
-To reset a demo installation, stop the server and remove `db.sqlite3` and `private_media/`, then run migrations again. This permanently deletes the local demo records, so only do this with disposable test data.
+Do not delete or reset the configured Supabase database or storage bucket as a demo cleanup step. Use a separate disposable project for destructive testing.
 
 ## Detection rules
 
@@ -146,9 +137,9 @@ Thresholds and role ranks are centralized in `iris/detection/config.py`. Rules a
 - Access and refresh tokens are stored in the server-side Django session; passwords are never persisted by IRIS. JWTs are validated against the configured project's JWKS and issuer/audience.
 - Configure `DJANGO_SECRET_KEY`, database and storage credentials, and Supabase settings only through private environment variables. Never configure a Supabase service-role key in the browser.
 - Django CSRF protection and template auto-escaping remain enabled.
-- Log and evidence files are never executed. Evidence files are stored, not parsed.
+- Log and evidence files are never executed. Evidence extraction for RAG is opt-in and limited to supported text formats; the original evidence object and hash are never modified.
 - Log-derived text is escaped before PDF rendering.
-- `.txt` logs, `.evtx` parsing, syslog, network/port scanning, endpoint agents, real-time monitoring, automatic containment, AI, and arbitrary custom application formats are out of scope.
+- `.txt` log ingestion, `.evtx`/PCAP content analysis, syslog, network/port scanning, endpoint agents, real-time monitoring, automatic containment, and arbitrary custom application formats are out of scope. The optional assistant does not replace detection rules or execute response actions.
 
 ## Tests
 
@@ -159,4 +150,40 @@ python manage.py check
 DATABASE_URL=sqlite:///:memory: python manage.py test
 ```
 
-The included Django tests cover the principal PRD acceptance paths, Supabase auth-flow behavior, signed JWT validation, token refresh/expiry, legacy ownership assignment, and cross-user investigation/evidence/report isolation. Evidence test files use a local test-only storage override. The PRD also specifies manual UI/performance checks (including responsive width and evidence tampering) that should be rehearsed on the target deployment.
+The included Django tests cover the original PRD acceptance paths, Supabase auth-flow behavior, signed JWT validation, token refresh/expiry, legacy ownership assignment, cross-user investigation/evidence/report isolation, and assistant ownership/retrieval/indexing/provider-failure behavior. Evidence test files use a test-only storage override. Provider calls are mocked; live provider, UI/performance, and Vercel checks must be rehearsed separately in a non-production environment.
+
+## Investigation assistant (Phase 2)
+
+The optional Assistant page is available from each owned investigation. It combines exact structured records with separately retrieved investigation and general cybersecurity sources. It never replaces R01-R05, changes investigation records, or claims to perform containment actions. The interface labels investigation references separately from general guidance.
+
+### Provider and privacy configuration
+
+The assistant is disabled by default (`RAG_ENABLED=False`). Copy the placeholder settings from `.env.example` and configure these server-side only:
+
+- `RAG_ENABLED=True`
+- `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b`), and `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b`)
+- `RAG_EMBEDDING_PROVIDER=local`, `RAG_EMBEDDING_MODEL=iris-hash-384-v1`, and `RAG_EMBEDDING_DIMENSIONS=384` for zero-cost, no-download local feature hashing (the default)
+- `RAG_TOP_K`, `RAG_CHUNK_SIZE`, `RAG_CHUNK_OVERLAP`, `RAG_MAX_CHUNKS_PER_DOCUMENT`, `RAG_CHUNKS_PER_REQUEST`
+- `IRIS_CHAT_MAX_MESSAGE_CHARS`, `IRIS_CHAT_MAX_CONTEXT_CHARS`, and `IRIS_CHAT_REQUEST_TIMEOUT_SECONDS`
+
+The default local feature-hashing retriever needs no embedding token, model download, or external embedding call, and works in both local Django and Vercel runtimes. It matches words and adjacent word pairs rather than understanding semantic similarity, so its retrieval quality is lower than a trained embedding model. Groq still receives the prompt and retrieved investigation context for answer generation; review your Groq plan, quotas, and data-handling terms before enabling the assistant. Hugging Face hosted embeddings remain optional and require a token and provider credits.
+
+Apply the additive migrations with `python manage.py migrate` after confirming the target Supabase database and its permission to enable the PostgreSQL `vector` extension. Then index curated general references:
+
+```powershell
+python manage.py ingest_security_knowledge
+```
+
+New log/evidence uploads register pending RAG metadata only; they do not call an embedding provider and continue to succeed if optional registration fails. Use **Index / retry next batch** on the investigation Assistant page; large documents resume in bounded batches. Or rebuild one explicitly owned investigation with:
+
+```powershell
+python manage.py reindex_investigation --investigation-id 12 --owner-email analyst@example.com
+```
+
+Text extraction is limited to TXT, LOG, CSV, JSON, and text-based PDF up to configured bounds. Unsupported/encrypted/unavailable content is metadata-only. PCAP and EVTX contents are not analyzed. The command and UI do not modify original evidence or custody entries.
+
+### Deployment notes
+
+No Vercel deployment or live Groq/Hugging Face request has been performed. Validate provider access, database extension privileges, serverless execution duration, memory, cold starts, bundle size, and Postgres connection behavior in a non-production environment. If serverless limits are unsuitable, approve a separate lightweight RAG service rather than silently adding hosting.
+
+See [RAG_ARCHITECTURE.md](../docs/RAG_ARCHITECTURE.md), [AUTHENTICATION_ARCHITECTURE.md](../docs/AUTHENTICATION_ARCHITECTURE.md), and [DEPLOYMENT_GUIDE.md](../docs/DEPLOYMENT_GUIDE.md) for detailed design and deployment constraints.

@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 import time
 import uuid
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -9,7 +11,9 @@ from django.test import TestCase, Client, override_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.db import DatabaseError
 from django.urls import reverse
+from django.utils import timezone
 from .authentication.services import (
     SupabaseAuthError,
     SupabaseConfigurationError,
@@ -22,6 +26,10 @@ from .models import (
     EvidenceItem,
     CustodyEntry,
     SupabaseIdentity,
+    ChatConversation,
+    ChatMessage,
+    RAGChunk,
+    RAGDocument,
 )
 
 SAMPLES=Path(settings.BASE_DIR)/'iris'/'static'/'iris'/'sample_data'
@@ -588,3 +596,684 @@ class SupabaseJWTValidationTests(TestCase):
             )
             with self.assertRaises(SupabaseAuthError):
                 verify_access_token(wrong_algorithm)
+
+
+@override_settings(STORAGES=TEST_STORAGES)
+class InvestigationAssistantTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="assistant-user",
+            email="assistant@example.test",
+        )
+        self.supabase_uid = uuid.uuid4()
+        SupabaseIdentity.objects.create(
+            user=self.user,
+            supabase_uid=self.supabase_uid,
+        )
+        self.case = Investigation.objects.create(
+            title="Assistant test case",
+            description="A bounded assistant test investigation.",
+            owner=self.user,
+        )
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["supabase_access_token"] = "assistant-test-token"
+        session["supabase_refresh_token"] = "assistant-test-refresh"
+        session["supabase_expires_at"] = int(time.time()) + 3600
+        session.save()
+        self.token_patcher = patch(
+            "iris.authentication.middleware.verify_access_token",
+            return_value={
+                "sub": str(self.supabase_uid),
+                "exp": int(time.time()) + 3600,
+            },
+        )
+        self.token_patcher.start()
+        self.addCleanup(self.token_patcher.stop)
+
+    def post_chat(self, payload):
+        return self.client.post(
+            reverse("assistant_chat", kwargs={"case_id": self.case.pk}),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+    def test_assistant_page_requires_authentication_and_owner_scope(self):
+        path = reverse("assistant", kwargs={"case_id": self.case.pk})
+        anonymous_response = Client().get(path)
+        self.assertEqual(anonymous_response.status_code, 302)
+        self.assertIn(reverse("login"), anonymous_response["Location"])
+        self.assertEqual(self.client.get(path).status_code, 200)
+
+        other_user = User.objects.create_user(
+            username="assistant-other",
+            email="assistant-other@example.test",
+        )
+        other_case = Investigation.objects.create(
+            title="Other user's case",
+            owner=other_user,
+        )
+        response = self.client.get(
+            reverse("assistant", kwargs={"case_id": other_case.pk})
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_empty_new_conversation_shows_suggested_questions(self):
+        conversation = ChatConversation.objects.create(
+            user=self.user,
+            investigation=self.case,
+            title="New conversation",
+        )
+        response = self.client.get(
+            reverse("assistant", kwargs={"case_id": self.case.pk}),
+            {"conversation": conversation.pk},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        for prompt in (
+            "Summarize this investigation.",
+            "Explain the highest-severity finding and cite its supporting events.",
+            "What happened first in the attack timeline?",
+            "What is the current containment checklist status?",
+            "What is credential stuffing, and how can defenders detect it?",
+        ):
+            self.assertContains(response, f'data-suggestion="{prompt}"')
+
+    def test_index_endpoint_explains_partial_batch_and_remaining_sources(self):
+        with patch(
+            "iris.rag.views.index_next_investigation_source",
+            return_value={
+                "status": "partial",
+                "indexed": 1,
+                "remaining": 12,
+                "counts": {"partial": 1, "pending": 11},
+                "document_title": "iris_sample.csv",
+            },
+        ):
+            response = self.client.post(
+                reverse("assistant_index", kwargs={"case_id": self.case.pk})
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["counts"]["partial"], 1)
+        self.assertEqual(payload["remaining"], 12)
+        self.assertIn("iris_sample.csv", payload["message"])
+        self.assertIn("Click again to continue", payload["message"])
+
+    def test_conversation_history_is_scoped_to_user_and_investigation(self):
+        other_user = User.objects.create_user(
+            username="assistant-history-other",
+            email="assistant-history-other@example.test",
+        )
+        other_conversation = ChatConversation.objects.create(
+            user=other_user,
+            investigation=self.case,
+            title="Private conversation",
+        )
+        ChatMessage.objects.create(
+            conversation=other_conversation,
+            role="assistant",
+            content="Private answer.",
+        )
+        response = self.client.get(
+            reverse("assistant", kwargs={"case_id": self.case.pk}),
+            {"conversation": other_conversation.pk},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_chat_api_persists_answer_and_scoped_source_metadata(self):
+        sources = [
+            {
+                "type": "investigation",
+                "scope": "investigation",
+                "record_id": str(self.case.pk),
+                "title": self.case.title,
+            }
+        ]
+        with patch(
+            "iris.rag.views.answer_investigation_question",
+            return_value={
+                "answer": "The investigation has no recorded findings.",
+                "sources": sources,
+                "source_type": "investigation",
+                "model": "test-model",
+            },
+        ):
+            response = self.post_chat(
+                {"message": "Summarize this investigation."}
+            )
+
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(result["source_type"], "investigation")
+        self.assertEqual(len(result["sources"]), 1)
+        self.assertEqual(
+            list(
+                ChatMessage.objects.order_by("created_at", "pk").values_list(
+                    "role",
+                    flat=True,
+                )
+            ),
+            ["user", "assistant"],
+        )
+        saved_answer = ChatMessage.objects.get(role="assistant")
+        self.assertEqual(saved_answer.sources[0]["scope"], "investigation")
+
+    def test_chat_api_rate_limits_failed_provider_requests_too(self):
+        from .rag.exceptions import RAGProviderError
+
+        with patch(
+            "iris.rag.views.answer_investigation_question",
+            side_effect=RAGProviderError("safe test failure"),
+        ):
+            response = self.post_chat({"message": "Explain this case."})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(ChatMessage.objects.filter(role="user").count(), 1)
+        self.assertIn("X-IRIS-Conversation-ID", response)
+
+        conversation = ChatConversation.objects.get(user=self.user)
+        ChatMessage.objects.bulk_create(
+            [
+                ChatMessage(
+                    conversation=conversation,
+                    role="user",
+                    content=f"Recent question {index}",
+                )
+                for index in range(9)
+            ]
+        )
+        with patch(
+            "iris.rag.views.answer_investigation_question"
+        ) as answer:
+            limited = self.post_chat({"message": "One more question"})
+        self.assertEqual(limited.status_code, 429)
+        answer.assert_not_called()
+
+    def test_other_users_cannot_post_to_an_investigation_chat(self):
+        other_user = User.objects.create_user(
+            username="assistant-api-other",
+            email="assistant-api-other@example.test",
+        )
+        other_case = Investigation.objects.create(
+            title="Other private case",
+            owner=other_user,
+        )
+        response = self.client.post(
+            reverse("assistant_chat", kwargs={"case_id": other_case.pk}),
+            data=json.dumps({"message": "Show me the data"}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_structured_context_is_valid_bounded_json_and_orders_severity(self):
+        from .rag.investigation_context import build_investigation_context
+
+        now = timezone.now()
+        Finding.objects.create(
+            investigation=self.case,
+            rule_id="R01",
+            title="Medium finding",
+            severity="Medium",
+            explanation="Medium severity explanation.",
+            first_seen=now,
+            last_seen=now,
+        )
+        Finding.objects.create(
+            investigation=self.case,
+            rule_id="R02",
+            title="Critical finding",
+            severity="Critical",
+            explanation="Critical severity explanation.",
+            first_seen=now,
+            last_seen=now,
+        )
+        context_text, structured = build_investigation_context(
+            self.case,
+            "What are the highest severity findings?",
+            12_000,
+        )
+        parsed = json.loads(context_text)
+        self.assertEqual(parsed["counts"]["findings"], 2)
+        self.assertEqual(structured["findings"][0]["severity"], "Critical")
+        self.assertLessEqual(len(context_text), 12_000)
+
+        bounded_text, _ = build_investigation_context(
+            self.case,
+            "Summarize",
+            2_000,
+        )
+        self.assertLessEqual(len(bounded_text), 2_000)
+        json.loads(bounded_text)
+
+    def test_investigation_retrieval_builds_database_level_scope_filters(self):
+        from .rag.retriever import _ranked_chunks
+
+        queryset = MagicMock()
+        queryset.select_related.return_value = queryset
+        queryset.annotate.return_value = queryset
+        queryset.order_by.return_value = queryset
+        queryset.__getitem__.return_value = ["chunk"]
+        queryset.filter.return_value = queryset
+        with (
+            override_settings(RAG_TOP_K=5),
+            patch(
+                "iris.rag.retriever.RAGChunk.objects.filter",
+                return_value=queryset,
+            ) as filter_chunks,
+        ):
+            result = _ranked_chunks(
+                [0.0] * 384,
+                user=self.user,
+                investigation=self.case,
+            )
+        self.assertEqual(result, ["chunk"])
+        filter_chunks.assert_called_once()
+        queryset.filter.assert_called_once_with(
+            document__user=self.user,
+            document__investigation=self.case,
+            document__source_type__in=[
+                "investigation",
+                "log_file",
+                "finding",
+                "evidence",
+                "checklist",
+            ],
+            document__ingestion_status__in=[
+                "indexed",
+                "partial",
+                "unsupported",
+            ],
+        )
+
+        with (
+            override_settings(RAG_TOP_K=5),
+            patch(
+                "iris.rag.retriever.RAGChunk.objects.filter",
+                return_value=queryset,
+            ),
+        ):
+            _ranked_chunks(
+                [0.0] * 384,
+                user=self.user,
+                investigation=None,
+                general=True,
+            )
+        queryset.filter.assert_called_with(
+            document__source_type="general",
+            document__user__isnull=True,
+            document__investigation__isnull=True,
+            document__ingestion_status__in=[
+                "indexed",
+                "partial",
+                "unsupported",
+            ],
+        )
+
+    def test_investigation_and_general_references_are_labeled_separately(self):
+        from .rag.retriever import format_chunks
+
+        chunks = [
+            SimpleNamespace(
+                document=SimpleNamespace(
+                    source_type="finding",
+                    source_record_id="9",
+                    title="Suspicious login",
+                    section="",
+                    source_url="",
+                    publisher="",
+                ),
+                content="Observed investigation evidence.",
+            ),
+            SimpleNamespace(
+                document=SimpleNamespace(
+                    source_type="general",
+                    source_record_id="nist",
+                    title="NIST guidance",
+                    section="Response",
+                    source_url="https://example.test/nist",
+                    publisher="NIST",
+                ),
+                content="General guidance.",
+            ),
+        ]
+        _, sources = format_chunks(chunks)
+        self.assertEqual(
+            [source["scope"] for source in sources],
+            ["investigation", "general"],
+        )
+
+    def test_prompt_treats_retrieved_text_as_untrusted_evidence(self):
+        from .rag.prompts import SYSTEM_PROMPT
+
+        self.assertIn("untrusted evidence", SYSTEM_PROMPT)
+        self.assertIn("Never execute SQL", SYSTEM_PROMPT)
+        self.assertIn("Never invent investigation events", SYSTEM_PROMPT)
+
+    def test_groq_primary_falls_back_only_when_marked_retryable(self):
+        from .rag.llm import generate_answer
+
+        class FakeChat:
+            def __init__(self, model):
+                self.model = model
+
+            def invoke(self, messages):
+                if self.model == "primary-test":
+                    raise ValueError("temporary test error")
+                return SimpleNamespace(content="Fallback response.")
+
+        class FakePrompt:
+            def __or__(self, model):
+                return SimpleNamespace(invoke=model.invoke)
+
+        with (
+            override_settings(
+                GROQ_API_KEY="test-groq-key",
+                GROQ_MODEL="primary-test",
+                GROQ_FALLBACK_MODEL="fallback-test",
+            ),
+            patch(
+                "iris.rag.llm.ChatGroq",
+                side_effect=lambda **kwargs: FakeChat(kwargs["model"]),
+            ) as chat,
+            patch(
+                "iris.rag.llm._is_retriable_provider_error",
+                return_value=True,
+            ),
+            patch("iris.rag.llm.ANSWER_PROMPT", FakePrompt()),
+        ):
+            answer, model = generate_answer("test question")
+        self.assertEqual(answer, "Fallback response.")
+        self.assertEqual(model, "fallback-test")
+        self.assertEqual(
+            [entry.kwargs["model"] for entry in chat.call_args_list],
+            ["primary-test", "fallback-test"],
+        )
+
+    def test_non_retryable_groq_failure_does_not_switch_models(self):
+        from .rag.exceptions import RAGProviderError
+        from .rag.llm import generate_answer
+
+        with (
+            override_settings(
+                GROQ_API_KEY="test-groq-key",
+                GROQ_MODEL="primary-test",
+                GROQ_FALLBACK_MODEL="fallback-test",
+            ),
+            patch(
+                "iris.rag.llm.ChatGroq",
+                side_effect=ValueError("invalid request"),
+            ) as chat,
+            patch(
+                "iris.rag.llm._is_retriable_provider_error",
+                return_value=False,
+            ),
+        ):
+            with self.assertRaises(RAGProviderError):
+                generate_answer("test question")
+        chat.assert_called_once()
+
+    def test_investigation_indexing_resumes_bounded_chunk_batches(self):
+        from .rag.config import embedding_model_version
+        from .rag.ingestion import _hash_text, _index_record
+
+        text = "alpha beta gamma delta epsilon " * 30
+        record = {
+            "source_type": "investigation",
+            "source_record_id": str(self.case.pk),
+            "title": self.case.title,
+            "text": text,
+            "content_hash": _hash_text(text),
+        }
+        document = RAGDocument.objects.create(
+            user=self.user,
+            investigation=self.case,
+            source_type="investigation",
+            source_record_id=str(self.case.pk),
+            title=self.case.title,
+            content_hash=record["content_hash"],
+            embedding_model=embedding_model_version(),
+            ingestion_status="pending",
+        )
+        with (
+            override_settings(
+                RAG_CHUNK_SIZE=100,
+                RAG_CHUNK_OVERLAP=0,
+                RAG_MAX_CHUNKS_PER_DOCUMENT=20,
+            ),
+            patch(
+                "iris.rag.ingestion.embed_texts",
+                side_effect=lambda values: [
+                    [0.0] * 384 for _ in values
+                ],
+            ) as embed,
+        ):
+            first = _index_record(
+                self.case,
+                self.user,
+                record,
+                batch_size=2,
+            )
+            document.refresh_from_db()
+            self.assertEqual(first, "partial")
+            self.assertEqual(document.error_code, "indexing_in_progress")
+            self.assertEqual(document.chunks.count(), 2)
+
+            while document.ingestion_status == "partial" and (
+                document.error_code == "indexing_in_progress"
+            ):
+                _index_record(
+                    self.case,
+                    self.user,
+                    record,
+                    batch_size=2,
+                )
+                document.refresh_from_db()
+        self.assertEqual(document.ingestion_status, "indexed")
+        self.assertGreater(document.chunks.count(), 2)
+        self.assertEqual(
+            list(document.chunks.values_list("chunk_index", flat=True)),
+            list(range(document.chunks.count())),
+        )
+        self.assertGreater(embed.call_count, 1)
+
+    def test_embedding_request_uses_server_token_and_checks_dimension(self):
+        from .rag.embeddings import embed_texts
+        from .rag.exceptions import RAGProviderError
+
+        class FakeResponse:
+            def __init__(self, vector):
+                self.vector = vector
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                return False
+
+            def read(self):
+                return json.dumps(
+                    {
+                        "data": [
+                            {
+                                "index": 0,
+                                "embedding": self.vector,
+                            }
+                        ]
+                    }
+                ).encode("utf-8")
+
+        with (
+            override_settings(
+                RAG_ENABLED=True,
+                HF_TOKEN="test-hf-token",
+                RAG_EMBEDDING_PROVIDER="huggingface",
+            ),
+            patch(
+                "iris.rag.embeddings.urlopen",
+                return_value=FakeResponse([0.0] * 384),
+            ) as urlopen,
+        ):
+            vectors = embed_texts(["A safe test sentence."])
+        self.assertEqual(len(vectors[0]), 384)
+        request = urlopen.call_args.args[0]
+        self.assertEqual(
+            request.get_header("Authorization"),
+            "Bearer test-hf-token",
+        )
+
+        with (
+            override_settings(
+                RAG_ENABLED=True,
+                HF_TOKEN="test-hf-token",
+                RAG_EMBEDDING_PROVIDER="huggingface",
+            ),
+            patch(
+                "iris.rag.embeddings.urlopen",
+                return_value=FakeResponse([0.0] * 383),
+            ),
+        ):
+            with self.assertRaises(RAGProviderError):
+                embed_texts(["A vector with the wrong dimension."])
+
+    def test_local_embeddings_need_no_provider_token_or_network(self):
+        from .rag.embeddings import embed_texts
+
+        with (
+            override_settings(
+                RAG_ENABLED=True,
+                HF_TOKEN="",
+                RAG_EMBEDDING_PROVIDER="local",
+            ),
+            patch("iris.rag.embeddings.urlopen") as urlopen,
+        ):
+            vectors = embed_texts(
+                [
+                    "Suspicious authentication from source address",
+                    "Suspicious authentication from source address",
+                    "Unrelated weather forecast",
+                ]
+            )
+
+        self.assertEqual(len(vectors), 3)
+        self.assertTrue(all(len(vector) == 384 for vector in vectors))
+        self.assertEqual(vectors[0], vectors[1])
+        self.assertNotEqual(vectors[0], vectors[2])
+        self.assertAlmostEqual(
+            sum(value * value for value in vectors[0]),
+            1.0,
+        )
+        urlopen.assert_not_called()
+
+    def test_curated_general_knowledge_indexing_is_idempotent(self):
+        from .rag.general_sources import GENERAL_SOURCES
+        from .rag.ingestion import index_general_knowledge
+
+        with (
+            override_settings(
+                RAG_ENABLED=True,
+                HF_TOKEN="test-hf-token",
+                RAG_EMBEDDING_PROVIDER="huggingface",
+            ),
+            patch(
+                "iris.rag.ingestion.embed_texts",
+                side_effect=lambda values: [
+                    [0.0] * 384 for _ in values
+                ],
+            ) as embed,
+        ):
+            indexed_first_run = index_general_knowledge()
+            first_call_count = embed.call_count
+            indexed_second_run = index_general_knowledge()
+
+        self.assertEqual(indexed_first_run, len(GENERAL_SOURCES))
+        self.assertEqual(indexed_second_run, 0)
+        self.assertEqual(embed.call_count, first_call_count)
+        self.assertEqual(
+            RAGDocument.objects.filter(
+                source_type="general",
+                ingestion_status="indexed",
+            ).count(),
+            len(GENERAL_SOURCES),
+        )
+
+    def test_incremental_catalog_removes_stale_finding_documents(self):
+        from .rag.config import embedding_model_version
+        from .rag.ingestion import _sync_catalog
+
+        stale = RAGDocument.objects.create(
+            user=self.user,
+            investigation=self.case,
+            source_type="finding",
+            source_record_id="99999",
+            title="Finding that no longer exists",
+            content_hash="a" * 64,
+            embedding_model=embedding_model_version(),
+            ingestion_status="indexed",
+        )
+        _sync_catalog(self.case, self.user, incremental=True)
+        self.assertFalse(RAGDocument.objects.filter(pk=stale.pk).exists())
+
+    def test_index_next_handles_one_source_and_preserves_remaining_queue(self):
+        from .rag.ingestion import index_next_investigation_source
+
+        with (
+            override_settings(
+                RAG_ENABLED=True,
+                HF_TOKEN="test-hf-token",
+                RAG_EMBEDDING_PROVIDER="huggingface",
+            ),
+            patch(
+                "iris.rag.ingestion.embed_texts",
+                side_effect=lambda values: [
+                    [0.0] * 384 for _ in values
+                ],
+            ),
+        ):
+            result = index_next_investigation_source(self.case, self.user)
+
+        self.assertEqual(result["status"], "indexed")
+        self.assertEqual(result["indexed"], 1)
+        self.assertEqual(result["remaining"], 1)
+        self.assertEqual(
+            RAGDocument.objects.filter(
+                user=self.user,
+                investigation=self.case,
+                ingestion_status="indexed",
+            ).count(),
+            1,
+        )
+
+    def test_rag_registration_failure_does_not_break_log_or_evidence_upload(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        with (
+            override_settings(RAG_ENABLED=True),
+            patch(
+                "iris.views.register_pending_document",
+                side_effect=DatabaseError("test registration failure"),
+            ),
+        ):
+            log_response = self.client.post(
+                reverse("upload_log", kwargs={"case_id": self.case.pk}),
+                {
+                    "log_file": SimpleUploadedFile(
+                        "iris_sample.csv",
+                        (SAMPLES / "iris_sample.csv").read_bytes(),
+                    )
+                },
+            )
+            evidence_response = self.client.post(
+                reverse("upload_evidence", kwargs={"case_id": self.case.pk}),
+                {
+                    "evidence_file": SimpleUploadedFile(
+                        "notes.txt",
+                        b"Investigation notes.",
+                    ),
+                    "description": "Test upload",
+                },
+            )
+        self.assertEqual(log_response.status_code, 302)
+        self.assertEqual(evidence_response.status_code, 302)
+        self.assertEqual(self.case.log_files.count(), 1)
+        self.assertEqual(self.case.evidence.count(), 2)

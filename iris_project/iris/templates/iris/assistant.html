@@ -1,0 +1,107 @@
+{% extends 'iris/base.html' %}
+{% load static %}
+{% block title %}Assistant · {{ case.title }}{% endblock %}
+{% block heading %}Investigation assistant{% endblock %}
+{% block content %}
+<div class="assistant-layout">
+    <aside class="assistant-history panel">
+        <div class="assistant-history-head">
+            <div>
+                <span class="eyebrow">INVESTIGATION</span>
+                <h2>{{ case.title }}</h2>
+            </div>
+            <form method="post" action="{% url 'assistant_new' case.id %}">
+                {% csrf_token %}
+                <button class="btn secondary small" type="submit">New chat</button>
+            </form>
+        </div>
+        <div class="assistant-conversation-list" aria-label="Conversation history">
+            {% for item in conversations %}
+            <a class="assistant-conversation{% if selected_conversation.pk == item.pk %} active{% endif %}"
+                href="{% url 'assistant' case.id %}?conversation={{ item.pk }}">
+                <strong>{{ item.title }}</strong>
+                <small>{{ item.updated_at|date:"M j, H:i" }} · {{ item.message_count }} messages</small>
+            </a>
+            {% empty %}
+            <p class="muted assistant-empty-history">Your conversations will appear here.</p>
+            {% endfor %}
+        </div>
+        <div class="assistant-index-box">
+            <strong>Knowledge index</strong>
+            <p>
+                {% if not rag_enabled %}
+                Indexing is disabled. Configure the providers and set <code>RAG_ENABLED=True</code>.
+                {% else %}
+                <span data-index-counts>
+                    Indexed: <span data-count="indexed">{{ document_status.indexed|default:0 }}</span>
+                    · Partial: <span data-count="partial">{{ document_status.partial|default:0 }}</span>
+                    · Pending: <span data-count="pending">{{ document_status.pending|default:0 }}</span>
+                    · Failed: <span data-count="failed">{{ document_status.failed|default:0 }}</span>
+                    · Metadata-only: <span data-count="unsupported">{{ document_status.unsupported|default:0 }}</span>
+                </span>
+                {% endif %}
+            </p>
+            {% if rag_enabled %}
+            <p class="assistant-index-help">
+                Counts are for this investigation. Each click indexes the next source in batches of up to 8 text chunks.
+                Click again while sources remain. General references are indexed separately.
+            </p>
+            {% endif %}
+            {% if rag_enabled and not general_knowledge_ready %}
+            <p class="muted">General cybersecurity references have not been indexed yet. Ask an administrator to run <code>python manage.py ingest_security_knowledge</code>.</p>
+            {% endif %}
+            <form data-index-form method="post" action="{% url 'assistant_index' case.id %}">
+                {% csrf_token %}
+                <button class="btn secondary small" type="submit" {% if not rag_enabled %}disabled{% endif %}>
+                    Index / retry next batch
+                </button>
+            </form>
+            <p class="assistant-index-status" data-index-status role="status"></p>
+        </div>
+    </aside>
+
+    <section class="assistant-chat panel" aria-label="Investigation chat">
+        <div class="assistant-chat-heading">
+            <div class="assistant-avatar" aria-hidden="true">IR</div>
+            <div>
+                <h2>IRIS Assistant</h2>
+                <p>Answers are grounded in this investigation and clearly separated from general guidance.</p>
+            </div>
+        </div>
+        {% if not rag_enabled %}
+        <div class="alert warning" role="status">
+            Chat is currently disabled. Configure the Groq API key and set <code>RAG_ENABLED=True</code>.
+        </div>
+        {% endif %}
+        <div class="assistant-messages" data-chat-messages aria-live="polite">
+            {% if not selected_conversation or not selected_conversation.message_count %}
+            <div class="assistant-welcome">
+                <span class="eyebrow">INVESTIGATION SUPPORT</span>
+                <h3>What would you like to understand?</h3>
+                <p>Ask about recorded activity, findings, evidence, custody, or response checklist status.</p>
+                <div class="assistant-suggestions">
+                    <button type="button" data-suggestion="Summarize this investigation.">Summarize this investigation</button>
+                    <button type="button" data-suggestion="Explain the highest-severity finding and cite its supporting events.">Explain the highest-severity finding</button>
+                    <button type="button" data-suggestion="What happened first in the attack timeline?">What happened first in the timeline?</button>
+                    <button type="button" data-suggestion="What is the current containment checklist status?">Containment checklist status</button>
+                    <button type="button" data-suggestion="What is credential stuffing, and how can defenders detect it?">Explain a cybersecurity threat</button>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        <form class="assistant-compose" data-chat-form method="post" action="{% url 'assistant_chat' case.id %}">
+            {% csrf_token %}
+            <label class="sr-only" for="assistant-question">Ask about this investigation</label>
+            <textarea id="assistant-question" name="message" rows="2" maxlength="{{ max_message_chars }}"
+                placeholder="Ask a question about this investigation…" required {% if not rag_enabled %}disabled{% endif %}></textarea>
+            <div class="assistant-compose-footer">
+                <small>Maximum {{ max_message_chars }} characters · No actions are executed by the assistant.</small>
+                <button class="btn primary" type="submit" {% if not rag_enabled %}disabled{% endif %}>Send</button>
+            </div>
+            <p class="assistant-error" data-chat-error role="alert"></p>
+        </form>
+    </section>
+</div>
+{{ conversation_messages|json_script:"assistant-history-data" }}
+<script src="{% static 'iris/chat.js' %}?v=20261219-chat-markdown"></script>
+{% endblock %}

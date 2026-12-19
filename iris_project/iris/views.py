@@ -1,6 +1,7 @@
 
 import hashlib
 import json
+import logging
 import os
 import uuid
 from pathlib import Path
@@ -10,7 +11,7 @@ from django.contrib import messages
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse, FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -29,6 +30,10 @@ from .models import (
 )
 from .parsing import read_upload, FileValidationError
 from .detection.engine import run_detection
+from .rag.ingestion import register_pending_document
+
+
+logger = logging.getLogger(__name__)
 
 
 CHECKLIST = [
@@ -100,6 +105,28 @@ def delete_stored_file(storage_name):
     """Delete an uploaded object from Supabase Storage."""
     if storage_name:
         default_storage.delete(storage_name)
+
+
+def _register_rag_upload_source(case, source_type, source_id, title, digest):
+    if not settings.RAG_ENABLED:
+        return
+    try:
+        register_pending_document(
+            case,
+            source_type,
+            source_id,
+            title,
+            digest,
+            original_filename=title,
+        )
+    except DatabaseError:
+        logger.warning(
+            "RAG source registration failed after a successful upload "
+            "(investigation_id=%s, source_type=%s, source_id=%s).",
+            case.pk,
+            source_type,
+            source_id,
+        )
 
 
 # ============================================================
@@ -325,6 +352,13 @@ def upload_log(request, case_id):
         f"{len(rejected)} rejected. "
         f"{case.findings.count()} findings currently recorded.",
     )
+    _register_rag_upload_source(
+        case,
+        "log_file",
+        log.pk,
+        upload.name,
+        evidence.sha256_original,
+    )
 
     return redirect("logs", case_id=case.pk)
 
@@ -539,6 +573,13 @@ def upload_evidence(request, case_id):
     messages.success(
         request,
         "Evidence uploaded to Supabase Storage and SHA-256 recorded.",
+    )
+    _register_rag_upload_source(
+        case,
+        "evidence",
+        item.pk,
+        item.original_filename,
+        item.sha256_original,
     )
 
     return redirect(

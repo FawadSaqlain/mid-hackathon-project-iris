@@ -251,6 +251,47 @@ SUPABASE_JWKS_CACHE_SECONDS = 3600
 SUPABASE_JWT_LEEWAY_SECONDS = int(
     os.environ.get("SUPABASE_JWT_LEEWAY_SECONDS", "60")
 )
+RAG_ENABLED = os.environ.get("RAG_ENABLED", "False").lower() == "true"
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_FALLBACK_MODEL = os.environ.get(
+    "GROQ_FALLBACK_MODEL",
+    "openai/gpt-oss-20b",
+)
+HF_TOKEN = os.environ.get("HF_TOKEN", "")
+RAG_EMBEDDING_PROVIDER = os.environ.get(
+    "RAG_EMBEDDING_PROVIDER",
+    "local",
+)
+RAG_EMBEDDING_MODEL = os.environ.get(
+    "RAG_EMBEDDING_MODEL",
+    (
+        "iris-hash-384-v1"
+        if RAG_EMBEDDING_PROVIDER == "local"
+        else "sentence-transformers/all-MiniLM-L6-v2"
+    ),
+)
+RAG_EMBEDDING_DIMENSIONS = int(
+    os.environ.get("RAG_EMBEDDING_DIMENSIONS", "384")
+)
+RAG_TOP_K = int(os.environ.get("RAG_TOP_K", "5"))
+RAG_CHUNK_SIZE = int(os.environ.get("RAG_CHUNK_SIZE", "1000"))
+RAG_CHUNK_OVERLAP = int(os.environ.get("RAG_CHUNK_OVERLAP", "150"))
+RAG_MAX_CHUNKS_PER_DOCUMENT = int(
+    os.environ.get("RAG_MAX_CHUNKS_PER_DOCUMENT", "250")
+)
+RAG_CHUNKS_PER_REQUEST = int(
+    os.environ.get("RAG_CHUNKS_PER_REQUEST", "8")
+)
+IRIS_CHAT_MAX_MESSAGE_CHARS = int(
+    os.environ.get("IRIS_CHAT_MAX_MESSAGE_CHARS", "2000")
+)
+IRIS_CHAT_MAX_CONTEXT_CHARS = int(
+    os.environ.get("IRIS_CHAT_MAX_CONTEXT_CHARS", "18000")
+)
+IRIS_CHAT_REQUEST_TIMEOUT_SECONDS = int(
+    os.environ.get("IRIS_CHAT_REQUEST_TIMEOUT_SECONDS", "30")
+)
 
 if not DEBUG:
     SESSION_COOKIE_SECURE = True

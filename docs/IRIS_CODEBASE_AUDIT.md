@@ -250,6 +250,27 @@ The lowest-risk sequence is:
 4. Add an investigation-scoped chatbot and explicit evidence indexing policy.
 5. Extend tests for auth isolation, token verification, chat retrieval isolation and the existing acceptance suite.
 
+## 16. Phase 2 implementation status
+
+The Phase 2 extension now exists in `iris/rag/`, with dedicated assistant routes, templates, browser JavaScript, and additive models/migrations. It uses direct ORM queries for exact investigation facts and separate database-filtered vector retrieval for investigation versus global knowledge. The original detection engine, evidence storage backend, custody protections, timeline, checklist, and PDF workflow are not replaced.
+
+Added models: `ChatConversation`, `ChatMessage`, `RAGDocument`, and `RAGChunk`. Migrations `0003` and `0004` add these structures and the PostgreSQL `vector` extension operation. The project database was inspected read-only: pgvector 0.8.2 was available but not installed when checked. The migrations have not been applied to the live Supabase database.
+
+The implementation uses Groq via LangChain and hosted Hugging Face Inference Providers for the 384-dimensional `sentence-transformers/all-MiniLM-L6-v2` embeddings. This avoids downloading Torch/Sentence-Transformers into the Vercel function but sends investigation content to external providers when indexing or answering. RAG remains disabled by default; enabling it requires explicit credentials and approval of the provider data-handling implications.
+
+Curated general sources are NIST, MITRE ATT&CK, OWASP, and CISA summaries. Index them with `python manage.py ingest_security_knowledge`. Investigation indexing can run one source at a time from the Assistant page or rebuild one owned case with `python manage.py reindex_investigation --investigation-id <ID> --owner-email <EMAIL>`.
+
+Supported evidence extraction is limited to bounded TXT, LOG, CSV, JSON, and text-based PDF. PCAP and EVTX contents are not analyzed; unsupported or unreadable evidence is metadata-only. Original evidence bytes and SHA-256/custody records are not changed by indexing.
+
+Automated Phase 2 tests cover protected/owned assistant pages, conversation isolation, rate limiting including provider failures, source scope, structured facts and severity ordering, retrieval filters, injection-oriented prompt instructions, fallback behavior, resumable indexing, embedding dimensions, curated-source idempotency, stale-document removal, and non-blocking upload registration. Final validation: `manage.py check` passed, `makemigrations --check --dry-run` reported no changes, and all 48 Django tests passed against an isolated in-memory SQLite database. No Vercel deployment or live external provider request has been performed.
+
+Updated architecture and operations documentation:
+
+- `docs/AUTHENTICATION_ARCHITECTURE.md`
+- `docs/RAG_ARCHITECTURE.md`
+- `docs/DEPLOYMENT_GUIDE.md`
+- `iris_project/README.md`
+
 ## 15. Phase 1 implementation status (2026-12-19)
 
 The authentication phase added after the initial audit:

@@ -2,6 +2,7 @@ import uuid
 from django.db import models
 from django.utils import timezone
 from django.conf import settings
+from pgvector.django import VectorField
 
 class Investigation(models.Model):
     owner = models.ForeignKey(
@@ -132,3 +133,155 @@ class ChecklistItem(models.Model):
     notes = models.TextField(blank=True)
     updated_at = models.DateTimeField(default=timezone.now)
     class Meta: ordering=['position']
+
+
+class ChatConversation(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="iris_chat_conversations",
+    )
+    investigation = models.ForeignKey(
+        Investigation,
+        on_delete=models.CASCADE,
+        related_name="chat_conversations",
+    )
+    title = models.CharField(max_length=120, default="New conversation")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        indexes = [
+            models.Index(
+                fields=["user", "investigation", "-updated_at"],
+                name="chat_conv_scope_idx",
+            ),
+        ]
+
+
+class ChatMessage(models.Model):
+    ROLE_CHOICES = [("user", "User"), ("assistant", "Assistant")]
+
+    conversation = models.ForeignKey(
+        ChatConversation,
+        on_delete=models.CASCADE,
+        related_name="messages",
+    )
+    role = models.CharField(max_length=12, choices=ROLE_CHOICES)
+    content = models.TextField()
+    sources = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        indexes = [
+            models.Index(
+                fields=["conversation", "created_at"],
+                name="chat_message_order_idx",
+            ),
+        ]
+
+
+class RAGDocument(models.Model):
+    SOURCE_TYPES = [
+        ("investigation", "Investigation"),
+        ("log_file", "Log file"),
+        ("finding", "Finding"),
+        ("evidence", "Evidence"),
+        ("checklist", "Containment checklist"),
+        ("general", "General cybersecurity"),
+    ]
+    INGESTION_STATUSES = [
+        ("pending", "Pending"),
+        ("indexed", "Indexed"),
+        ("partial", "Partially indexed"),
+        ("unsupported", "Metadata only"),
+        ("failed", "Failed"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="iris_rag_documents",
+        null=True,
+        blank=True,
+    )
+    investigation = models.ForeignKey(
+        Investigation,
+        on_delete=models.CASCADE,
+        related_name="rag_documents",
+        null=True,
+        blank=True,
+    )
+    source_type = models.CharField(max_length=20, choices=SOURCE_TYPES)
+    source_record_id = models.CharField(max_length=120)
+    title = models.CharField(max_length=255)
+    original_filename = models.CharField(max_length=255, blank=True)
+    source_url = models.URLField(max_length=1000, blank=True)
+    publisher = models.CharField(max_length=120, blank=True)
+    publication_date = models.DateField(null=True, blank=True)
+    section = models.CharField(max_length=255, blank=True)
+    content_hash = models.CharField(max_length=64)
+    embedding_model = models.CharField(max_length=255)
+    ingestion_status = models.CharField(
+        max_length=16,
+        choices=INGESTION_STATUSES,
+        default="pending",
+    )
+    error_code = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["user", "investigation", "source_type"],
+                name="rag_doc_scope_idx",
+            ),
+            models.Index(
+                fields=["investigation", "ingestion_status"],
+                name="rag_doc_status_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["investigation", "source_type", "source_record_id"],
+                condition=models.Q(investigation__isnull=False),
+                name="rag_doc_source_unique",
+            ),
+            models.UniqueConstraint(
+                fields=["source_type", "source_record_id"],
+                condition=models.Q(investigation__isnull=True),
+                name="rag_global_source_unique",
+            ),
+        ]
+
+
+class RAGChunk(models.Model):
+    document = models.ForeignKey(
+        RAGDocument,
+        on_delete=models.CASCADE,
+        related_name="chunks",
+    )
+    chunk_index = models.PositiveIntegerField()
+    content = models.TextField()
+    embedding = VectorField(dimensions=384)
+    embedding_model = models.CharField(max_length=255)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["chunk_index"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["document", "chunk_index"],
+                name="rag_chunk_doc_idx_unique",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["document", "chunk_index"],
+                name="rag_chunk_doc_idx",
+            ),
+        ]
