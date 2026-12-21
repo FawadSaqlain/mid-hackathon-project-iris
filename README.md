@@ -73,7 +73,7 @@ Watch the working demonstration of IRIS:
 <p align="center">
   <a href="https://github.com/user-attachments/assets/99f059c7-efd8-42eb-bf6b-a972052e1fdd">
     <img
-      src="https://github.com/user-attachments/assets/f87490aa-e599-4411-9c17-e3e8aa9275ba"
+      src="https://github.com/user-attachments/assets/e18fca4e-2469-45ed-ba86-325f9b3eb2f4"
       alt="Watch IRIS Project Demo Video"
       width="750"
     >
