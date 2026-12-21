@@ -50,11 +50,8 @@ The platform aims to make investigation workflows more organized, traceable, and
 Here is a preview of the IRIS application:
 
 <p align="center">
-  <img
-    src="https://github.com/user-attachments/assets/f87490aa-e599-4411-9c17-e3e8aa9275ba"
-    alt="IRIS Application Front Page"
-    width="936"
-  >
+  <img width="959" height="410" alt="image" src="https://github.com/user-attachments/assets/e18fca4e-2469-45ed-ba86-325f9b3eb2f4" />
+
 </p>
 
 ---
